@@ -1,0 +1,863 @@
+package ui
+
+import (
+	"fmt"
+	"math"
+	"syscall"
+	"time"
+
+	"github.com/HubertBiyo/rim/internal/i18n"
+	"github.com/HubertBiyo/rim/internal/model"
+	"github.com/HubertBiyo/rim/internal/store"
+	"github.com/HubertBiyo/rim/internal/win32"
+)
+
+const (
+	panelClassName  = "PulseFloatingPanelClass"
+	timerHoverPoll  = 1
+	timerAnimTick   = 2
+	timerFollowDisp = 3
+	wmAppRepaint    = win32.WM_APP + 10
+	wmAppRelayout   = win32.WM_APP + 11
+
+	menuCmdRefreshAll = 1001
+	menuCmdToggleRem  = 1002
+	menuCmdAutoHide   = 1003
+	menuCmdHidePanel  = 1004
+	menuCmdSettings   = 1005
+	menuCmdQuit       = 1006
+)
+
+type slotRect struct {
+	provider model.ProviderID
+	cx, cy   float32
+	x, y     float32
+	w, h     float32
+}
+
+type FloatingPanel struct {
+	hwnd     uintptr
+	canvas   *win32.LayeredCanvas
+	settings *model.AppSettings
+	store    *store.UsageStore
+
+	onOpenSettings func(model.ProviderID)
+	onQuit         func()
+
+	dpi   float64
+	scale float32
+
+	// Placement state (screen px)
+	winX, winY int32
+	winW, winH int32
+	railX, railY, railW, railH float32
+	cardOpensRight             bool
+	cardOpensDown              bool
+	slots                      []slotRect
+
+	// Cached monitor list & active drag state (zero disk I/O during drag)
+	cachedMonitors []win32.MonitorBounds
+	dragging       bool
+	dragMoved      bool
+	dragStartX     int32
+	dragStartY     int32
+	railStartX     int32
+	railStartY     int32
+	liveDock       model.PanelDock
+	liveMonIdx     int
+	liveHRatio     float64
+	liveVRatio     float64
+
+	// Smooth animation & hover state
+	hoveredIdx   int
+	cardVisible  bool
+	isExpanded   bool
+	openness     float32
+	targetOpen   float32
+	idleDim      float32
+	targetDim    float32
+	cardAlpha    float32
+	ptrCoord     float32 // smoothed pointer coordinate along card
+	targetPtr    float32
+	lastInsideAt time.Time
+	spinPhase    float64
+	spinUntil    map[model.ProviderID]time.Time
+	animRunning     bool
+	hiddenForFS     bool
+	menuOpen        bool
+	cardRect        win32.RectF
+}
+
+var globalPanel *FloatingPanel
+
+func NewFloatingPanel(settings *model.AppSettings, st *store.UsageStore, onOpenSettings func(model.ProviderID), onQuit func()) *FloatingPanel {
+	p := &FloatingPanel{
+		settings:       settings,
+		store:          st,
+		onOpenSettings: onOpenSettings,
+		onQuit:         onQuit,
+		hoveredIdx:     -1,
+		dpi:            1.0,
+		scale:          1.0,
+		isExpanded:     true,
+		openness:       1.0,
+		targetOpen:     1.0,
+		idleDim:        1.0,
+		targetDim:      1.0,
+		lastInsideAt:   time.Now(),
+		spinUntil:      map[model.ProviderID]time.Time{},
+	}
+	globalPanel = p
+	return p
+}
+
+func (p *FloatingPanel) Create() error {
+	cb := syscall.NewCallback(floatingPanelWndProc)
+	_ = win32.RegisterClass(panelClassName, cb, 0)
+	exStyle := uint32(win32.WS_EX_LAYERED | win32.WS_EX_TOPMOST | win32.WS_EX_TOOLWINDOW | win32.WS_EX_NOACTIVATE)
+	p.hwnd = win32.CreateWindowEx(exStyle, panelClassName, "Rim Panel", win32.WS_POPUP, 0, 0, 100, 100, 0, 0)
+	if p.hwnd == 0 {
+		return fmt.Errorf("CreateWindowEx failed for floating panel")
+	}
+	p.dpi = win32.GetDpiForWindow(p.hwnd)
+	p.applySettingsAndPlace()
+	win32.SetTimer(p.hwnd, timerHoverPoll, 45)
+	win32.SetTimer(p.hwnd, timerFollowDisp, 300)
+	return nil
+}
+
+func (p *FloatingPanel) HWND() uintptr {
+	return p.hwnd
+}
+
+func (p *FloatingPanel) RequestRepaint() {
+	if p.hwnd != 0 {
+		win32.PostMessage(p.hwnd, wmAppRepaint, 0, 0)
+	}
+}
+
+func (p *FloatingPanel) RequestRelayout() {
+	if p.hwnd != 0 {
+		win32.PostMessage(p.hwnd, wmAppRelayout, 0, 0)
+	}
+}
+
+func (p *FloatingPanel) startAnim() {
+	if !p.animRunning && p.hwnd != 0 {
+		p.animRunning = true
+		win32.SetTimer(p.hwnd, timerAnimTick, 16)
+	}
+}
+
+func (p *FloatingPanel) stopAnim() {
+	if p.animRunning && p.hwnd != 0 {
+		p.animRunning = false
+		win32.KillTimer(p.hwnd, timerAnimTick)
+	}
+}
+
+func (p *FloatingPanel) applySettingsAndPlace() {
+	if p.hwnd == 0 {
+		return
+	}
+	snap := p.settings.Snapshot()
+	win32.SetExcludeFromCapture(p.hwnd, snap.HideFromScreenshots)
+
+	enabled := p.settings.OrderedEnabled()
+	if !snap.IsPanelVisible || len(enabled) == 0 {
+		win32.ShowWindow(p.hwnd, win32.SW_HIDE)
+		p.stopAnim()
+		return
+	}
+
+	p.dpi = win32.GetDpiForWindow(p.hwnd)
+	p.scale = float32(p.dpi * snap.PanelSize.Scale())
+	p.cachedMonitors = win32.EnumMonitors()
+	if !p.dragging {
+		p.liveDock = snap.Dock
+		p.liveMonIdx = snap.MonitorIndex
+		p.liveHRatio = snap.HorizontalRatio
+		p.liveVRatio = snap.VerticalRatio
+	}
+	if !snap.AutoCollapse || !p.liveDock.IsDocked() {
+		p.isExpanded = true
+		p.openness = 1.0
+		p.targetOpen = 1.0
+	}
+
+	p.computeLayout(snap, enabled)
+	win32.SetWindowPos(p.hwnd, win32.HWND_TOPMOST, p.winX, p.winY, p.winW, p.winH, win32.SWP_NOACTIVATE|win32.SWP_SHOWWINDOW)
+	p.render()
+}
+
+func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.ProviderID) {
+	s := p.scale
+	n := len(enabled)
+	if n == 0 {
+		return
+	}
+
+	mon := win32.MonitorBounds{
+		Full: win32.RECT{Left: 0, Top: 0, Right: 1920, Bottom: 1080},
+		Work: win32.RECT{Left: 0, Top: 0, Right: 1920, Bottom: 1040},
+	}
+	if len(p.cachedMonitors) > 0 {
+		idx := p.liveMonIdx
+		if idx < 0 || idx >= len(p.cachedMonitors) {
+			idx = 0
+		}
+		mon = p.cachedMonitors[idx]
+	}
+
+	dock := p.liveDock
+	docked := dock.IsDocked()
+	horiz := dock.IsHorizontal()
+	room := mon.Work
+	if !snap.SnapsToEdges && !docked {
+		room = mon.Full
+	}
+
+	width := 44 * s
+	cornerR := 18 * s
+	flareH := 14 * s
+	vertPad := 20 * s
+	if snap.UsesRoundEnds {
+		cornerR = width / 2
+		flareH = cornerR
+		vertPad = flareH + cornerR - 12*s + 4*s
+	}
+	endPad := vertPad
+	if !docked {
+		endPad = vertPad - flareH
+	}
+
+	spacing := float32(snap.Spacing)
+	if spacing <= 0 {
+		spacing = 1.0
+	}
+	itemGap := 14 * s * spacing
+
+	var rW, rH, itemLen float32
+	if horiz {
+		itemLen = 36 * s
+		hEndPad := maxF(endPad-4*s, 12*s)
+		if !docked {
+			itemGap = 16 * s * spacing
+		}
+		crossPad := 7 * s
+		if !docked {
+			crossPad = 9 * s
+		}
+		itemH := 40 * s
+		rW = hEndPad*2 + itemLen*float32(n) + itemGap*float32(n-1)
+		rH = itemH + crossPad*2
+		endPad = hEndPad
+	} else {
+		itemLen = 40 * s
+		rW = width
+		rH = endPad*2 + itemLen*float32(n) + itemGap*float32(n-1)
+	}
+
+	// Exact DetailCardLayout reach
+	cardW := 250 * s
+	ptrW := 20 * s
+	hGap := 8 * s
+	reach := cardW + ptrW + hGap
+	maxCardH := 380 * s
+	if lim := float32(room.Height()) * 0.75; maxCardH > lim {
+		maxCardH = lim
+	}
+
+	var totalW, totalH float32
+	if horiz {
+		totalW = maxF(rW, cardW)
+		totalH = rH + hGap + ptrW + maxCardH
+	} else {
+		totalW = reach + rW
+		totalH = maxF(rH, maxCardH)
+	}
+
+	p.winW = int32(math.Ceil(float64(totalW)))
+	p.winH = int32(math.Ceil(float64(totalH)))
+
+	availW := float32(room.Width()) - rW
+	if availW < 0 {
+		availW = 0
+	}
+	availH := float32(room.Height()) - rH
+	if availH < 0 {
+		availH = 0
+	}
+
+	var screenRailX, screenRailY float32
+	switch dock {
+	case model.DockLeft:
+		screenRailX = float32(room.Left)
+		screenRailY = float32(room.Top) + float32(p.liveVRatio)*availH
+	case model.DockRight:
+		screenRailX = float32(room.Right) - rW
+		screenRailY = float32(room.Top) + float32(p.liveVRatio)*availH
+	case model.DockTop:
+		screenRailX = float32(room.Left) + float32(p.liveHRatio)*availW
+		screenRailY = float32(room.Top)
+	case model.DockBottom:
+		screenRailX = float32(room.Left) + float32(p.liveHRatio)*availW
+		screenRailY = float32(room.Bottom) - rH
+	default:
+		screenRailX = float32(room.Left) + float32(p.liveHRatio)*availW
+		screenRailY = float32(room.Top) + float32(p.liveVRatio)*availH
+	}
+
+	p.cardOpensRight = dock == model.DockLeft
+	if dock == model.DockFloatVertical {
+		p.cardOpensRight = (screenRailX + rW/2) < float32(room.Left+room.Right)/2
+	}
+	p.cardOpensDown = dock == model.DockTop
+	if dock == model.DockFloatHoriz {
+		p.cardOpensDown = (screenRailY + rH/2) < float32(room.Top+room.Bottom)/2
+	}
+
+	if horiz {
+		wx := screenRailX + rW/2 - float32(p.winW)/2
+		wx = clampF(wx, float32(room.Left), maxF(float32(room.Left), float32(room.Right)-float32(p.winW)))
+		p.winX = int32(math.Round(float64(wx)))
+		p.railX = screenRailX - float32(p.winX)
+		if p.cardOpensDown {
+			p.winY = int32(math.Round(float64(screenRailY)))
+			p.railY = 0
+		} else {
+			p.winY = int32(math.Round(float64(screenRailY + rH - float32(p.winH))))
+			p.railY = float32(p.winH) - rH
+		}
+	} else {
+		wy := screenRailY + rH/2 - float32(p.winH)/2
+		wy = clampF(wy, float32(room.Top), maxF(float32(room.Top), float32(room.Bottom)-float32(p.winH)))
+		p.winY = int32(math.Round(float64(wy)))
+		p.railY = screenRailY - float32(p.winY)
+		if p.cardOpensRight {
+			p.winX = int32(math.Round(float64(screenRailX)))
+			p.railX = 0
+		} else {
+			p.winX = int32(math.Round(float64(screenRailX + rW - float32(p.winW))))
+			p.railX = float32(p.winW) - rW
+		}
+	}
+
+	p.railW = rW
+	p.railH = rH
+
+	p.slots = make([]slotRect, n)
+	for i, id := range enabled {
+		if horiz {
+			ix := p.railX + endPad + float32(i)*(itemLen+itemGap)
+			cx := ix + itemLen/2
+			cy := p.railY + rH/2
+			p.slots[i] = slotRect{provider: id, cx: cx, cy: cy, x: ix, y: p.railY, w: itemLen, h: rH}
+		} else {
+			iy := p.railY + endPad + float32(i)*(itemLen+itemGap)
+			cx := p.railX + rW/2
+			cy := iy + itemLen/2
+			p.slots[i] = slotRect{provider: id, cx: cx, cy: cy, x: p.railX, y: iy - 4*s, w: rW, h: itemLen + 8*s}
+		}
+	}
+}
+
+func (p *FloatingPanel) sliverBounds(dock model.PanelDock) (x, y, w, h float32) {
+	s := p.scale
+	thick := 3 * s
+	length := 52 * s
+	switch dock {
+	case model.DockLeft:
+		return p.railX, p.railY + (p.railH-length)/2, thick, length
+	case model.DockRight:
+		return p.railX + p.railW - thick, p.railY + (p.railH-length)/2, thick, length
+	case model.DockTop:
+		return p.railX + (p.railW-length)/2, p.railY, length, thick
+	case model.DockBottom:
+		return p.railX + (p.railW-length)/2, p.railY + p.railH - thick, length, thick
+	default:
+		return p.railX, p.railY, p.railW, p.railH
+	}
+}
+
+func (p *FloatingPanel) ensureCanvas() *win32.LayeredCanvas {
+	if p.canvas == nil || p.canvas.Width != p.winW || p.canvas.Height != p.winH {
+		if p.canvas != nil {
+			p.canvas.Close()
+		}
+		p.canvas = win32.NewLayeredCanvas(p.winW, p.winH)
+	}
+	return p.canvas
+}
+
+
+func (p *FloatingPanel) onHoverTick() {
+	if p.hwnd == 0 || !win32.IsWindowVisible(p.hwnd) || p.dragging || p.menuOpen {
+		return
+	}
+	snap := p.settings.Snapshot()
+	cx, cy := win32.GetCursorPos()
+	lx := float32(cx - p.winX)
+	ly := float32(cy - p.winY)
+
+	inRail := false
+	if !p.isExpanded && snap.AutoCollapse && p.liveDock.IsDocked() {
+		sx, sy, sw, sh := p.sliverBounds(p.liveDock)
+		hitPad := 12 * p.scale
+		if lx >= sx-hitPad && lx <= sx+sw+hitPad && ly >= sy-hitPad && ly <= sy+sh+hitPad {
+			p.isExpanded = true
+			p.targetOpen = 1.0
+			p.lastInsideAt = time.Now()
+			p.startAnim()
+		}
+		return
+	}
+
+	inRail = lx >= p.railX && lx <= p.railX+p.railW && ly >= p.railY && ly <= p.railY+p.railH
+	inCard := p.cardVisible && p.cardRect.W > 0 &&
+		lx >= p.cardRect.X && lx <= p.cardRect.X+p.cardRect.W &&
+		ly >= p.cardRect.Y && ly <= p.cardRect.Y+p.cardRect.H
+
+	hitIdx := -1
+	if inRail {
+		p.lastInsideAt = time.Now()
+		for i, sl := range p.slots {
+			if lx >= sl.x && lx <= sl.x+sl.w && ly >= sl.y && ly <= sl.y+sl.h {
+				hitIdx = i
+				break
+			}
+		}
+	} else if inCard {
+		p.lastInsideAt = time.Now()
+		hitIdx = p.hoveredIdx
+	}
+
+	needAnim := false
+	nextDim := float32(1.0)
+	if inRail || inCard {
+		nextDim = 1.0
+	}
+	if p.targetDim != nextDim {
+		p.targetDim = nextDim
+		needAnim = true
+	}
+	if hitIdx >= 0 {
+		if hitIdx != p.hoveredIdx {
+			p.hoveredIdx = hitIdx
+			p.cardVisible = true
+			t := p.slots[hitIdx].cy
+			if p.liveDock.IsHorizontal() {
+				t = p.slots[hitIdx].cx
+			}
+			if p.cardAlpha < 0.05 {
+				p.ptrCoord = t
+			}
+			p.targetPtr = t
+			needAnim = true
+		}
+	} else if !inRail && !inCard && p.cardVisible {
+		p.cardVisible = false
+		needAnim = true
+	}
+
+	if snap.AutoCollapse && p.liveDock.IsDocked() && !inRail && !inCard {
+		if time.Since(p.lastInsideAt) > 900*time.Millisecond && p.isExpanded {
+			p.isExpanded = false
+			p.targetOpen = 0.0
+			p.cardVisible = false
+			needAnim = true
+		}
+	}
+
+	if snap.AnimatesActivity {
+		now := time.Now()
+		for _, sl := range p.slots {
+			if p.isProviderSpinning(sl.provider, now) {
+				needAnim = true
+				break
+			}
+		}
+	}
+	if needAnim {
+		p.startAnim()
+	}
+}
+
+func (p *FloatingPanel) isProviderSpinning(id model.ProviderID, now time.Time) bool {
+	if p.store.IsRefreshing(id) {
+		return true
+	}
+	if until, ok := p.spinUntil[id]; ok {
+		if now.Before(until) {
+			return true
+		}
+		delete(p.spinUntil, id)
+	}
+	return false
+}
+
+func (p *FloatingPanel) onAnimTick() {
+	snap := p.settings.Snapshot()
+	changed := false
+
+	if math.Abs(float64(p.targetOpen-p.openness)) > 0.008 {
+		p.openness += (p.targetOpen - p.openness) * 0.24
+		changed = true
+	} else if p.openness != p.targetOpen {
+		p.openness = p.targetOpen
+		changed = true
+	}
+
+	if math.Abs(float64(p.targetDim-p.idleDim)) > 0.008 {
+		p.idleDim += (p.targetDim - p.idleDim) * 0.18
+		changed = true
+	} else if p.idleDim != p.targetDim {
+		p.idleDim = p.targetDim
+		changed = true
+	}
+
+	// Smooth card reveal
+	targetAlpha := float32(0)
+	if p.cardVisible {
+		targetAlpha = 1
+	}
+	if math.Abs(float64(targetAlpha-p.cardAlpha)) > 0.01 {
+		p.cardAlpha += (targetAlpha - p.cardAlpha) * 0.28
+		changed = true
+	} else if p.cardAlpha != targetAlpha {
+		p.cardAlpha = targetAlpha
+		if p.cardAlpha == 0 {
+			p.hoveredIdx = -1
+		}
+		changed = true
+	}
+
+	// Smooth pointer slide along card
+	if math.Abs(float64(p.targetPtr-p.ptrCoord)) > 0.4 {
+		p.ptrCoord += (p.targetPtr - p.ptrCoord) * 0.30
+		changed = true
+	} else if p.ptrCoord != p.targetPtr {
+		p.ptrCoord = p.targetPtr
+		changed = true
+	}
+
+	// Spinner only if actively refreshing or within click spin feedback window
+	anyRef := false
+	if snap.AnimatesActivity {
+		now := time.Now()
+		for _, sl := range p.slots {
+			if p.isProviderSpinning(sl.provider, now) {
+				anyRef = true
+				break
+			}
+		}
+	}
+	if anyRef {
+		p.spinPhase += 0.019 // ~0.85s per revolution at 60fps, matching UsageRingView.refreshPeriod
+		if p.spinPhase >= 1 {
+			p.spinPhase -= 1
+		}
+		changed = true
+	}
+
+	if changed {
+		p.render()
+	} else {
+		p.stopAnim()
+	}
+}
+
+func (p *FloatingPanel) onFollowDisplayTick() {
+	if p.hwnd == 0 || p.dragging {
+		return
+	}
+	snap := p.settings.Snapshot()
+	if !snap.IsPanelVisible || len(p.settings.OrderedEnabled()) == 0 {
+		p.hiddenForFS = false
+		return
+	}
+	fs := win32.IsForegroundFullscreen(p.hwnd)
+	if fs && !p.hiddenForFS && !p.menuOpen {
+		p.hiddenForFS = true
+		p.cardVisible = false
+		p.cardAlpha = 0
+		win32.ShowWindow(p.hwnd, win32.SW_HIDE)
+		return
+	}
+	if !fs && p.hiddenForFS {
+		p.hiddenForFS = false
+		win32.ShowWindow(p.hwnd, win32.SW_SHOWNOACTIVATE)
+		p.render()
+		return
+	}
+	if !win32.IsWindowVisible(p.hwnd) || !snap.FollowsActiveDisplay {
+		return
+	}
+	cx, cy := win32.GetCursorPos()
+	mons := win32.EnumMonitors()
+	for idx, m := range mons {
+		if cx >= m.Full.Left && cx < m.Full.Right && cy >= m.Full.Top && cy < m.Full.Bottom {
+			if idx != snap.MonitorIndex {
+				p.settings.Update(func(s *model.AppSettings) {
+					s.MonitorIndex = idx
+				})
+				p.applySettingsAndPlace()
+			}
+			break
+		}
+	}
+}
+
+func (p *FloatingPanel) handleMouseDown(lx, ly int32) {
+	if float32(lx) < p.railX || float32(lx) > p.railX+p.railW || float32(ly) < p.railY || float32(ly) > p.railY+p.railH {
+		return
+	}
+	cx, cy := win32.GetCursorPos()
+	p.dragging = true
+	p.dragMoved = false
+	p.dragStartX = cx
+	p.dragStartY = cy
+	p.railStartX = p.winX + int32(p.railX)
+	p.railStartY = p.winY + int32(p.railY)
+	p.cachedMonitors = win32.EnumMonitors()
+	if p.cardVisible {
+		p.cardVisible = false
+		p.cardAlpha = 0
+		p.hoveredIdx = -1
+		p.render()
+	}
+	win32.SetCapture(p.hwnd)
+}
+
+func (p *FloatingPanel) handleMouseMove() {
+	if !p.dragging {
+		return
+	}
+	cx, cy := win32.GetCursorPos()
+	dx := cx - p.dragStartX
+	dy := cy - p.dragStartY
+	if !p.dragMoved && (dx*dx+dy*dy) < 25 {
+		return
+	}
+	p.dragMoved = true
+
+	newRailX := float64(p.railStartX + dx)
+	newRailY := float64(p.railStartY + dy)
+
+	monIdx := 0
+	mon := win32.MonitorBounds{
+		Full: win32.RECT{Left: 0, Top: 0, Right: 1920, Bottom: 1080},
+		Work: win32.RECT{Left: 0, Top: 0, Right: 1920, Bottom: 1040},
+	}
+	for i, m := range p.cachedMonitors {
+		if cx >= m.Full.Left && cx < m.Full.Right && cy >= m.Full.Top && cy < m.Full.Bottom {
+			monIdx = i
+			mon = m
+			break
+		}
+	}
+	if len(p.cachedMonitors) > 0 && mon.Full.Width() == 0 {
+		mon = p.cachedMonitors[0]
+	}
+
+	snap := p.settings.Snapshot()
+	room := mon.Work
+	if !snap.SnapsToEdges {
+		room = mon.Full
+	}
+
+	oldDock := p.liveDock
+	nextDock := oldDock
+	dockDist := float64(32 * p.scale)
+	if snap.SnapsToEdges {
+		switch {
+		case float64(cx-room.Left) <= dockDist:
+			nextDock = model.DockLeft
+		case float64(room.Right-cx) <= dockDist:
+			nextDock = model.DockRight
+		case float64(cy-room.Top) <= dockDist:
+			nextDock = model.DockTop
+		case float64(room.Bottom-cy) <= dockDist:
+			nextDock = model.DockBottom
+		default:
+			if oldDock.IsHorizontal() {
+				nextDock = model.DockFloatHoriz
+			} else {
+				nextDock = model.DockFloatVertical
+			}
+		}
+	} else {
+		if oldDock.IsHorizontal() {
+			nextDock = model.DockFloatHoriz
+		} else {
+			nextDock = model.DockFloatVertical
+		}
+	}
+
+	availW := float64(room.Width()) - float64(p.railW)
+	availH := float64(room.Height()) - float64(p.railH)
+	hRatio, vRatio := 0.5, 0.5
+	if availW > 0 {
+		hRatio = (newRailX - float64(room.Left)) / availW
+	}
+	if availH > 0 {
+		vRatio = (newRailY - float64(room.Top)) / availH
+	}
+	if hRatio < 0 {
+		hRatio = 0
+	} else if hRatio > 1 {
+		hRatio = 1
+	}
+	if vRatio < 0 {
+		vRatio = 0
+	} else if vRatio > 1 {
+		vRatio = 1
+	}
+
+	oldW, oldH := p.winW, p.winH
+	oldOpensRight, oldOpensDown := p.cardOpensRight, p.cardOpensDown
+
+	p.liveDock = nextDock
+	p.liveMonIdx = monIdx
+	p.liveHRatio = hRatio
+	p.liveVRatio = vRatio
+	p.computeLayout(snap, p.settings.OrderedEnabled())
+
+	// Fast path: move GPU-composited window without redrawing unless silhouette changed!
+	if nextDock != oldDock || p.winW != oldW || p.winH != oldH ||
+		p.cardOpensRight != oldOpensRight || p.cardOpensDown != oldOpensDown {
+		win32.SetWindowPos(p.hwnd, win32.HWND_TOPMOST, p.winX, p.winY, p.winW, p.winH, win32.SWP_NOACTIVATE)
+		p.render()
+	} else {
+		win32.SetWindowPos(p.hwnd, win32.HWND_TOPMOST, p.winX, p.winY, 0, 0, win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+	}
+}
+
+func (p *FloatingPanel) handleMouseUp(lx, ly int32) {
+	if !p.dragging {
+		return
+	}
+	wasMoved := p.dragMoved
+	p.dragging = false
+	win32.ReleaseCapture()
+
+	if wasMoved {
+		// Persist placement ONCE on drop (zero disk I/O during drag)
+		p.settings.Update(func(s *model.AppSettings) {
+			s.Dock = p.liveDock
+			s.MonitorIndex = p.liveMonIdx
+			s.HorizontalRatio = p.liveHRatio
+			s.VerticalRatio = p.liveVRatio
+		})
+	} else {
+		for _, sl := range p.slots {
+			if float32(lx) >= sl.x && float32(lx) <= sl.x+sl.w && float32(ly) >= sl.y && float32(ly) <= sl.y+sl.h {
+				p.spinUntil[sl.provider] = time.Now().Add(850 * time.Millisecond)
+				p.store.RefreshOne(sl.provider)
+				p.startAnim()
+				break
+			}
+		}
+	}
+	p.render()
+}
+
+func (p *FloatingPanel) showContextMenu() {
+	p.menuOpen = true
+	defer func() { p.menuOpen = false }()
+
+	snap := p.settings.Snapshot()
+	hMenu := win32.CreatePopupMenu()
+	defer win32.DestroyMenu(hMenu)
+
+	win32.AppendMenu(hMenu, win32.MF_STRING, menuCmdRefreshAll, i18n.T("Refresh Now", "立即刷新"))
+	remFlags := uint32(win32.MF_STRING)
+	if snap.ShowsRemaining {
+		remFlags |= win32.MF_CHECKED
+	}
+	win32.AppendMenu(hMenu, remFlags, menuCmdToggleRem, i18n.T("Show Remaining %", "显示剩余百分比"))
+	ahFlags := uint32(win32.MF_STRING)
+	if snap.AutoCollapse {
+		ahFlags |= win32.MF_CHECKED
+	}
+	win32.AppendMenu(hMenu, ahFlags, menuCmdAutoHide, i18n.T("Auto-Collapse Edge Sliver", "闲置时收起为边缘细线"))
+	win32.AppendMenu(hMenu, win32.MF_STRING, menuCmdHidePanel, i18n.T("Hide Floating Panel", "隐藏悬浮面板"))
+	win32.AppendMenu(hMenu, win32.MF_SEPARATOR, 0, "")
+	win32.AppendMenu(hMenu, win32.MF_STRING, menuCmdSettings, i18n.T("Settings…", "设置…"))
+	win32.AppendMenu(hMenu, win32.MF_STRING, menuCmdQuit, i18n.T("Quit Pulse", "退出 Pulse"))
+
+	cx, cy := win32.GetCursorPos()
+	win32.SetForegroundWindow(p.hwnd)
+	cmd := win32.TrackPopupMenu(hMenu, win32.TPM_RETURNCMD, cx, cy, p.hwnd)
+	switch cmd {
+	case menuCmdRefreshAll:
+		now := time.Now().Add(850 * time.Millisecond)
+		for _, sl := range p.slots {
+			p.spinUntil[sl.provider] = now
+		}
+		p.startAnim()
+		p.store.TriggerRefreshAll()
+	case menuCmdToggleRem:
+		p.settings.Update(func(s *model.AppSettings) { s.ShowsRemaining = !s.ShowsRemaining })
+		p.render()
+	case menuCmdAutoHide:
+		p.settings.Update(func(s *model.AppSettings) { s.AutoCollapse = !s.AutoCollapse })
+		p.applySettingsAndPlace()
+	case menuCmdHidePanel:
+		p.settings.Update(func(s *model.AppSettings) { s.IsPanelVisible = false })
+		p.applySettingsAndPlace()
+	case menuCmdSettings:
+		if p.onOpenSettings != nil {
+			p.onOpenSettings("")
+		}
+	case menuCmdQuit:
+		if p.onQuit != nil {
+			p.onQuit()
+		}
+	}
+}
+
+func floatingPanelWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+	p := globalPanel
+	if p == nil {
+		return win32.DefWindowProc(hwnd, msg, wParam, lParam)
+	}
+	switch msg {
+	case win32.WM_TIMER:
+		switch wParam {
+		case timerHoverPoll:
+			p.onHoverTick()
+		case timerAnimTick:
+			p.onAnimTick()
+		case timerFollowDisp:
+			p.onFollowDisplayTick()
+		}
+		return 0
+	case wmAppRepaint:
+		p.render()
+		return 0
+	case wmAppRelayout:
+		p.applySettingsAndPlace()
+		return 0
+	case win32.WM_LBUTTONDOWN:
+		lx := int32(int16(lParam & 0xFFFF))
+		ly := int32(int16((lParam >> 16) & 0xFFFF))
+		p.handleMouseDown(lx, ly)
+		return 0
+	case win32.WM_MOUSEMOVE:
+		p.handleMouseMove()
+		return 0
+	case win32.WM_LBUTTONUP:
+		lx := int32(int16(lParam & 0xFFFF))
+		ly := int32(int16((lParam >> 16) & 0xFFFF))
+		p.handleMouseUp(lx, ly)
+		return 0
+	case win32.WM_RBUTTONUP:
+		p.showContextMenu()
+		return 0
+	case win32.WM_DPICHANGED:
+		p.applySettingsAndPlace()
+		return 0
+	}
+	return win32.DefWindowProc(hwnd, msg, wParam, lParam)
+}

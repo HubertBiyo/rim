@@ -16,7 +16,6 @@ Forked and evolved from [feicai922/Pulse-win](https://github.com/feicai922/Pulse
 Requires Go (Windows amd64):
 
 ```powershell
-cd windows
 go test ./...
 go build -ldflags "-H windowsgui -s -w" -o Rim.exe .
 ```
