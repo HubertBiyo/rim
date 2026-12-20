@@ -24,9 +24,9 @@ func (p *FloatingPanel) drawDetailCard(c *win32.LayeredCanvas, snap model.AppSet
 	hGap := 8 * s
 	cornerR := 20 * s
 
-	rowH := 46 * s
+	rowH := 50 * s
 	if snap.UsageBarStyle == model.BarSegmented {
-		rowH = 52 * s
+		rowH = 56 * s
 	}
 	if snap.ShowsForecast {
 		rowH += 16 * s
