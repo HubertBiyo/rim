@@ -1,6 +1,7 @@
 package win32
 
 import (
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -527,14 +528,15 @@ func GetDpiForWindow(hwnd uintptr) float64 {
 	return 1.0
 }
 
-func EnumMonitors() []MonitorBounds {
-	var list []MonitorBounds
-	cb := syscall.NewCallback(func(hMon uintptr, hdc uintptr, lprc uintptr, dwData uintptr) uintptr {
+var (
+	enumMonitorsMu   sync.Mutex
+	enumMonitorsList []MonitorBounds
+	enumMonitorsCB   = syscall.NewCallback(func(hMon uintptr, hdc uintptr, lprc uintptr, dwData uintptr) uintptr {
 		var mi MONITORINFO
 		mi.CbSize = uint32(unsafe.Sizeof(mi))
 		if r, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
-			list = append(list, MonitorBounds{
-				Index:   len(list),
+			enumMonitorsList = append(enumMonitorsList, MonitorBounds{
+				Index:   len(enumMonitorsList),
 				Full:    mi.RcMonitor,
 				Work:    mi.RcWork,
 				Primary: (mi.DwFlags & 1) != 0,
@@ -542,8 +544,16 @@ func EnumMonitors() []MonitorBounds {
 		}
 		return 1
 	})
-	_, _, _ = procEnumDisplayMonitors.Call(0, 0, cb, 0)
-	return list
+)
+
+func EnumMonitors() []MonitorBounds {
+	enumMonitorsMu.Lock()
+	defer enumMonitorsMu.Unlock()
+	enumMonitorsList = nil
+	_, _, _ = procEnumDisplayMonitors.Call(0, 0, enumMonitorsCB, 0)
+	out := make([]MonitorBounds, len(enumMonitorsList))
+	copy(out, enumMonitorsList)
+	return out
 }
 
 func MonitorAtPoint(x, y int32) MonitorBounds {
