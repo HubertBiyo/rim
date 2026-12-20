@@ -101,8 +101,8 @@ func NewFloatingPanel(settings *model.AppSettings, st *store.UsageStore, onOpenS
 		isExpanded:     true,
 		openness:       1.0,
 		targetOpen:     1.0,
-		idleDim:        0.65,
-		targetDim:      0.65,
+		idleDim:        0.82,
+		targetDim:      0.82,
 		lastInsideAt:   time.Now(),
 		spinUntil:      map[model.ProviderID]time.Time{},
 	}
@@ -850,7 +850,7 @@ func (p *FloatingPanel) onHoverTick() {
 	}
 
 	needAnim := false
-	nextDim := float32(0.65)
+	nextDim := float32(0.82)
 	if inRail || inCard {
 		nextDim = 1.0
 	}

@@ -42,7 +42,7 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 			HoverBg:       win32.ARGB(30, 0, 0, 0),
 		}
 	}
-	alpha := uint8(184)
+	alpha := uint8(228)
 	if surface == model.SurfaceTranslucent {
 		if glassOpacity < 25 {
 			glassOpacity = 25
@@ -54,27 +54,27 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 	}
 	return Palette{
 		IsLight:       false,
-		PanelBg:       win32.ARGB(alpha, 30, 32, 37),
-		PanelBorder:   win32.ARGB(24, 255, 255, 255),
-		CardBg:        win32.ARGB(232, 26, 28, 33),
-		CardBorder:    win32.ARGB(38, 255, 255, 255),
-		TextPrimary:   win32.ARGB(226, 240, 242, 246),
-		TextSecondary: win32.ARGB(255, 160, 168, 180),
-		TextMuted:     win32.ARGB(255, 114, 122, 134),
-		RingTrack:     win32.ARGB(42, 255, 255, 255),
+		PanelBg:       win32.ARGB(alpha, 24, 26, 31),
+		PanelBorder:   win32.ARGB(36, 255, 255, 255),
+		CardBg:        win32.ARGB(240, 24, 26, 31),
+		CardBorder:    win32.ARGB(46, 255, 255, 255),
+		TextPrimary:   win32.ARGB(245, 240, 243, 248),
+		TextSecondary: win32.ARGB(255, 166, 174, 188),
+		TextMuted:     win32.ARGB(255, 118, 126, 140),
+		RingTrack:     win32.ARGB(46, 255, 255, 255),
 		RingCenter:    win32.ARGB(255, 28, 30, 36),
-		BarTrack:      win32.ARGB(42, 255, 255, 255),
-		Divider:       win32.ARGB(34, 255, 255, 255),
-		HoverBg:       win32.ARGB(24, 255, 255, 255),
+		BarTrack:      win32.ARGB(46, 255, 255, 255),
+		Divider:       win32.ARGB(38, 255, 255, 255),
+		HoverBg:       win32.ARGB(28, 255, 255, 255),
 	}
 }
 
 func UsageColor(usedFraction float64, isExhausted bool, warningThresholdPct int, isLight bool, customHex string) uint32 {
 	if isExhausted || usedFraction >= 0.90 {
 		if isLight {
-			return win32.ARGB(255, 206, 54, 48)
+			return win32.ARGB(255, 204, 58, 52)
 		}
-		return win32.ARGB(255, 232, 84, 78)
+		return win32.ARGB(255, 224, 90, 84)
 	}
 	if customHex != "" {
 		if c, ok := ParseHexARGB(customHex); ok {
@@ -87,14 +87,14 @@ func UsageColor(usedFraction float64, isExhausted bool, warningThresholdPct int,
 	}
 	if usedFraction < warn {
 		if isLight {
-			return win32.ARGB(225, 28, 30, 36)
+			return win32.ARGB(255, 36, 148, 104)
 		}
-		return win32.ARGB(235, 236, 238, 242)
+		return win32.ARGB(255, 86, 194, 150)
 	}
 	if isLight {
-		return win32.ARGB(255, 198, 134, 24)
+		return win32.ARGB(255, 196, 134, 28)
 	}
-	return win32.ARGB(255, 240, 186, 78)
+	return win32.ARGB(255, 232, 178, 84)
 }
 
 func ParseHexARGB(hex string) (uint32, bool) {
