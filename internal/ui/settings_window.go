@@ -383,10 +383,13 @@ func (w *SettingsWindow) paint(hdc uintptr) {
 		if snap.UsageBarStyle == model.BarSegmented {
 			barLbl = i18n.T("Segmented", "分段")
 		}
-		surfLbl := i18n.T("Black", "纯黑")
-		if snap.Surface == model.SurfaceLight {
+		surfLbl := i18n.T("Dark", "深色")
+		switch snap.Surface {
+		case model.SurfaceAuto:
+			surfLbl = i18n.T("Auto", "跟随系统")
+		case model.SurfaceLight:
 			surfLbl = i18n.T("Light", "浅色")
-		} else if snap.Surface == model.SurfaceTranslucent {
+		case model.SurfaceTranslucent:
 			surfLbl = i18n.T("Translucent", "半透明")
 		}
 		drawCard([]cardRow{
@@ -402,10 +405,8 @@ func (w *SettingsWindow) paint(hdc uintptr) {
 		drawHeader(i18n.T("Rings and figures", "圆环与数字"))
 		drawCard([]cardRow{
 			{i18n.T("Show remaining %", "显示剩余百分比"), i18n.T("Count down what is left instead of what is spent.", "显示还剩多少百分比，而非已用多少。"), "toggle", "act:remaining", "", snap.ShowsRemaining},
-			{i18n.T("Second inner ring", "内圈第二限额"), i18n.T("Draw the next-tightest limit inside the main ring.", "在主圆环内圈同时显示第二紧迫的限额。"), "toggle", "act:secondRing", "", snap.ShowsSecondRing},
-			{i18n.T("Window clock arc", "时间窗口外弧"), i18n.T("Thin outer arc showing how much of the window elapsed.", "在圆环外侧绘制细弧以展示当前周期已过去的时间。"), "toggle", "act:clockArc", "", snap.ShowsWindowClock},
 			{i18n.T("Burn-rate forecast", "消耗速度预测"), i18n.T("Project whether current pace will exhaust before reset.", "按当前消耗速度预测是否会在重置前用尽。"), "toggle", "act:forecast", "", snap.ShowsForecast},
-			{i18n.T("Warning threshold", "红色警戒线"), i18n.T("Where the ring and figure turn warning red.", "用量达到该百分比时转为红色警戒状态。"), "pill", "act:warnPct", fmt.Sprintf("%d%%", snap.WarningThreshold), false},
+			{i18n.T("Warning threshold", "红色警戒线"), i18n.T("Where the battery and figure turn warning red.", "用量达到该百分比时转为警戒状态。"), "pill", "act:warnPct", fmt.Sprintf("%d%%", snap.WarningThreshold), false},
 		})
 
 	case w.activePane == "position":
@@ -646,6 +647,8 @@ func (w *SettingsWindow) dispatchAction(id string) {
 		w.settings.Update(func(s *model.AppSettings) {
 			switch s.Surface {
 			case model.SurfaceObsidian:
+				s.Surface = model.SurfaceAuto
+			case model.SurfaceAuto:
 				s.Surface = model.SurfaceLight
 			case model.SurfaceLight:
 				s.Surface = model.SurfaceTranslucent

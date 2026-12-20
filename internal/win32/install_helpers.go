@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const uninstallKeyPath = `Software\Microsoft\Windows\CurrentVersion\Uninstall\Pulse`
+const uninstallKeyPath = `Software\Microsoft\Windows\CurrentVersion\Uninstall\Rim`
 
 var (
 	procMessageBoxW      = user32.NewProc("MessageBoxW")
@@ -74,13 +74,12 @@ func BrowseForFolder(hwnd uintptr, title string) (string, bool) {
 	return windows.UTF16ToString(out), true
 }
 
-// DefaultInstallDir returns %LOCALAPPDATA%\Programs\Pulse.
 func DefaultInstallDir() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		return filepath.Join(local, "Programs", "Pulse")
+		return filepath.Join(local, "Programs", "Rim")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "AppData", "Local", "Programs", "Pulse")
+	return filepath.Join(home, "AppData", "Local", "Programs", "Rim")
 }
 
 // SetLaunchAtStartupPath sets or clears the HKCU Run entry pointing to exePath.
@@ -113,9 +112,9 @@ func WriteUninstallEntry(installDir, exePath, version string, exeSizeBytes int64
 	}
 	defer k.Close()
 
-	_ = k.SetStringValue("DisplayName", "Pulse")
+	_ = k.SetStringValue("DisplayName", "Rim")
 	_ = k.SetStringValue("DisplayVersion", version)
-	_ = k.SetStringValue("Publisher", "Pulse")
+	_ = k.SetStringValue("Publisher", "Rim")
 	_ = k.SetStringValue("InstallLocation", installDir)
 	_ = k.SetStringValue("DisplayIcon", exePath+",0")
 	_ = k.SetStringValue("UninstallString", `"`+exePath+`" --uninstall`)
@@ -138,13 +137,12 @@ func StartMenuShortcutPath() string {
 		home, _ := os.UserHomeDir()
 		appData = filepath.Join(home, "AppData", "Roaming")
 	}
-	return filepath.Join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Pulse.lnk")
+	return filepath.Join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Rim.lnk")
 }
 
-// DesktopShortcutPath returns the user's Desktop shortcut path.
 func DesktopShortcutPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Desktop", "Pulse.lnk")
+	return filepath.Join(home, "Desktop", "Rim.lnk")
 }
 
 // CreateShortcut creates a Windows .lnk file silently via WScript.Shell COM.
@@ -170,10 +168,9 @@ func CreateShortcut(lnkPath, targetExe, workDir, description string) error {
 	return cmd.Run()
 }
 
-// StopOtherPulseProcesses stops any running Pulse.exe processes other than the current PID.
 func StopOtherPulseProcesses() {
 	myPID := os.Getpid()
-	ps := fmt.Sprintf("Get-Process -Name Pulse -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne %d } | Stop-Process -Force", myPID)
+	ps := fmt.Sprintf("Get-Process -Name Rim -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne %d } | Stop-Process -Force", myPID)
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	_ = cmd.Run()

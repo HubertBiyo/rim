@@ -81,7 +81,8 @@ func (p *FloatingPanel) drawDetailCard(c *win32.LayeredCanvas, snap model.AppSet
 	if bubblePath != 0 {
 		c.FillPath(bubblePath, win32.RGBAlpha(pal.CardBg, uint8(255*a)))
 		if pal.IsLight || snap.Surface == model.SurfaceTranslucent {
-			c.DrawPath(bubblePath, 1.0, win32.RGBAlpha(pal.CardBorder, uint8(220*a)), false)
+			borderCol := win32.RGBAlpha(pal.CardBorder, uint8(float32((pal.CardBorder>>24)&0xFF)*a))
+			c.DrawPath(bubblePath, 1.0, borderCol, false)
 		}
 		win32.DeletePath(bubblePath)
 	}
