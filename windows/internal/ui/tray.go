@@ -147,7 +147,7 @@ func (t *TrayManager) addTrayIcon() {
 	nid.UFlags = win32.NIF_MESSAGE | win32.NIF_ICON | win32.NIF_TIP
 	nid.UCallbackMessage = wmTrayCallback
 	nid.HIcon = t.hIcon
-	setTip(&nid, "Pulse")
+	setTip(&nid, "Rim")
 	win32.ShellNotifyIcon(win32.NIM_ADD, &nid)
 	nid.UVersion = win32.NOTIFYICON_VERSION_4
 	win32.ShellNotifyIcon(win32.NIM_SETVERSION, &nid)
@@ -197,11 +197,11 @@ func (t *TrayManager) UpdateIconAndTip() {
 		newIcon = t.buildTrayHICON(nil, false, false, snap.WarningThreshold)
 	}
 
-	tip := "Pulse"
+	tip := "Rim"
 	if len(tipParts) > 0 {
-		tip = "Pulse\n" + strings.Join(tipParts, "\n")
+		tip = "Rim\n" + strings.Join(tipParts, "\n")
 	} else if len(enabled) == 0 {
-		tip = i18n.T("Pulse — Click to set up providers", "Pulse — 点击选择要监控的服务")
+		tip = i18n.T("Rim — Click to set up providers", "Rim — 点击选择要监控的服务")
 	}
 	_ = isZh
 
@@ -367,7 +367,7 @@ func (t *TrayManager) renderPopup() {
 
 	// Header
 	c.DrawSVGIcon("pulse-mark", pad, pad+2*s, 16*s, pal.TextPrimary)
-	c.DrawText("Pulse", pad+22*s, pad, 120*s, 22*s, 13.5*s, true, win32.AlignNear, win32.AlignCenter, pal.TextPrimary, false)
+	c.DrawText("Rim", pad+22*s, pad, 120*s, 22*s, 13.5*s, true, win32.AlignNear, win32.AlignCenter, pal.TextPrimary, false)
 
 	// Header buttons: Refresh, Panel Toggle, Settings
 	addHdrBtn := func(id, label string, bx, bw float32) {

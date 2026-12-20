@@ -101,7 +101,7 @@ func (w *SettingsWindow) Open(focusProvider model.ProviderID) {
 	w.hwnd = win32.CreateWindowEx(
 		0,
 		settingsClassName,
-		i18n.T("Pulse Settings", "Pulse 设置"),
+		i18n.T("Rim Settings", "Rim 设置"),
 		uint32(win32.WS_OVERLAPPEDWINDOW&^(0x00010000|0x00040000)),
 		x, y, winW, winH, 0, 0,
 	)
@@ -265,7 +265,7 @@ func (w *SettingsWindow) paint(hdc uintptr) {
 	addSideHeader(i18n.T("Application", "应用"))
 	addSideItem("general", "", i18n.T("General", "通用与网络"), 0)
 	addSideItem("notifications", "", i18n.T("Notifications", "提醒通知"), 0)
-	addSideItem("about", "pulse-mark", i18n.T("About", "关于 Pulse"), 0)
+	addSideItem("about", "pulse-mark", i18n.T("About", "关于 Rim"), 0)
 	sy += 10 * s
 
 	var enabledList, availList []model.ProviderInfo
@@ -459,20 +459,20 @@ func (w *SettingsWindow) paint(hdc uintptr) {
 		})
 
 	case w.activePane == "about":
-		drawHeader(i18n.T("About Pulse", "关于 Pulse"))
+		drawHeader(i18n.T("About Rim", "关于 Rim"))
 		c.FillRoundRect(cx, cy, bodyW, 200*s, 12*s, cardBg)
 		c.DrawRoundRect(cx, cy, bodyW, 200*s, 12*s, 1, cardBorder)
 		c.DrawSVGIcon("pulse-mark", cx+20*s, cy+20*s, 28*s, textPri)
-		c.DrawText("Pulse for Windows", cx+58*s, cy+20*s, bodyW-76*s, 28*s, 16*s, true, win32.AlignNear, win32.AlignCenter, textPri, false)
+		c.DrawText("Rim for Windows", cx+58*s, cy+20*s, bodyW-76*s, 28*s, 16*s, true, win32.AlignNear, win32.AlignCenter, textPri, false)
 		aboutTxt := i18n.T(
-			"Local-first AI coding quota monitor. No Pulse backend, no Pulse account.\n\n"+
+			"Local-first AI coding quota monitor. No Rim backend, no Rim account.\n\n"+
 				"• Screen-edge docked ring rail with hover detail cards & auto-collapse sliver\n"+
 				"• System tray live usage ring, quick dashboard & global hotkey\n"+
-				"• Windows DPAPI encrypted local credential store & Pulse.exe --json",
-			"本地优先的开源 AI 编程额度监视器，无 Pulse 服务器，无需 Pulse 账号。\n\n"+
+				"• Windows DPAPI encrypted local credential store & Rim.exe --json",
+			"本地优先的开源 AI 编程额度监视器，无 Rim 服务器，无需 Rim 账号。\n\n"+
 				"• 屏幕边缘吸附圆环悬浮条、悬停详情卡片与闲置收起细线\n"+
 				"• Windows 系统托盘实时用量圆环、快捷面板与全局快捷键\n"+
-				"• API Key 使用 Windows DPAPI 本地加密保存，支持 Pulse.exe --json",
+				"• API Key 使用 Windows DPAPI 本地加密保存，支持 Rim.exe --json",
 		)
 		c.DrawText(aboutTxt, cx+20*s, cy+60*s, bodyW-40*s, 125*s, 12*s, false, win32.AlignNear, win32.AlignNear, textSec, false)
 		cy += 216 * s
@@ -708,7 +708,7 @@ func (w *SettingsWindow) dispatchAction(id string) {
 			}
 			i18n.SetLanguage(s.Language)
 		})
-		win32.SetWindowText(w.hwnd, i18n.T("Pulse Settings", "Pulse 设置"))
+		win32.SetWindowText(w.hwnd, i18n.T("Rim Settings", "Rim 设置"))
 	case "act:startup":
 		next := !win32.IsLaunchAtStartupEnabled()
 		_ = win32.SetLaunchAtStartup(next)

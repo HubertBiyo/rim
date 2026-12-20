@@ -43,10 +43,10 @@ func main() {
 		}
 		if arg == "--help" || arg == "-h" {
 			attachParentConsole()
-			fmt.Println("Pulse for Windows")
-			fmt.Println("  Pulse.exe              Start floating edge panel and system tray monitor")
-			fmt.Println("  Pulse.exe --json       Print cached usage readings as JSON without fetching")
-			fmt.Println("  Pulse.exe --uninstall  Uninstall Pulse shortcuts, startup entry, and binary")
+			fmt.Println("Rim for Windows")
+			fmt.Println("  Rim.exe              Start floating edge panel and system tray monitor")
+			fmt.Println("  Rim.exe --json       Print cached usage readings as JSON without fetching")
+			fmt.Println("  Rim.exe --uninstall  Uninstall Rim shortcuts, startup entry, and binary")
 			return
 		}
 	}
@@ -56,7 +56,7 @@ func main() {
 	}
 
 	// Single-instance named mutex
-	mName, _ := windows.UTF16PtrFromString("Global\\PulseWindowsSingleInstanceMutex")
+	mName, _ := windows.UTF16PtrFromString("Global\\RimWindowsSingleInstanceMutex")
 	hMutex, err := windows.CreateMutex(nil, false, mName)
 	if err == windows.ERROR_ALREADY_EXISTS {
 		if hMutex != 0 {
@@ -96,7 +96,7 @@ func main() {
 	panel = ui.NewFloatingPanel(settings, usageStore, openSettings, quit)
 	if err := panel.Create(); err != nil {
 		msg, _ := windows.UTF16PtrFromString(err.Error())
-		title, _ := windows.UTF16PtrFromString("Pulse")
+		title, _ := windows.UTF16PtrFromString("Rim")
 		_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10)
 		return
 	}

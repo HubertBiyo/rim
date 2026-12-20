@@ -144,6 +144,17 @@ func TestMergePreferredPort(t *testing.T) {
 	}
 }
 
+func TestMergeDaemonEndpoints(t *testing.T) {
+	httpOnly := mergeDaemonEndpoints(agyDaemonRecord{HTTPSPort: 0, HTTPPort: 49712}, []int{56866, 49712})
+	if len(httpOnly) == 0 || httpOnly[0].scheme != "http" || httpOnly[0].port != 49712 {
+		t.Fatalf("expected http:49712 first when httpsPort=0, got %+v", httpOnly)
+	}
+	both := mergeDaemonEndpoints(agyDaemonRecord{HTTPSPort: 53608, HTTPPort: 53609}, []int{53609, 53608})
+	if len(both) < 2 || both[0] != (agyEndpoint{scheme: "https", port: 53608}) || both[1] != (agyEndpoint{scheme: "http", port: 53609}) {
+		t.Fatalf("expected https:53608 then http:53609, got %+v", both)
+	}
+}
+
 func TestLiveAntigravityProbe(t *testing.T) {
 	procs := win32.FindAntigravityServers()
 	t.Logf("found %d antigravity language_server processes", len(procs))

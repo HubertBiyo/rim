@@ -31,10 +31,15 @@ func fetchAntigravity(ctx context.Context) model.ProviderUsage {
 	return srv
 }
 
+type agyEndpoint struct {
+	scheme string
+	port   int
+}
+
 type agyCandidate struct {
-	pid   uint32
-	ports []int
-	token string
+	pid       uint32
+	endpoints []agyEndpoint
+	token     string
 }
 
 type agyDaemonRecord struct {
@@ -89,8 +94,8 @@ func fetchAntigravityLanguageServer(ctx context.Context) model.ProviderUsage {
 
 	var candidates []agyCandidate
 	seenCandidate := map[string]bool{}
-	addCandidate := func(pid uint32, ports []int, token string) {
-		if token == "" || len(ports) == 0 {
+	addCandidate := func(pid uint32, endpoints []agyEndpoint, token string) {
+		if token == "" || len(endpoints) == 0 {
 			return
 		}
 		key := fmt.Sprintf("%d:%s", pid, token)
@@ -98,7 +103,7 @@ func fetchAntigravityLanguageServer(ctx context.Context) model.ProviderUsage {
 			return
 		}
 		seenCandidate[key] = true
-		candidates = append(candidates, agyCandidate{pid: pid, ports: ports, token: token})
+		candidates = append(candidates, agyCandidate{pid: pid, endpoints: endpoints, token: token})
 	}
 
 	for _, p := range procs {
@@ -107,26 +112,19 @@ func fetchAntigravityLanguageServer(ctx context.Context) model.ProviderUsage {
 			continue
 		}
 		if tok := extractCSRFToken(p.CmdLine, p.Env); tok != "" {
-			addCandidate(p.PID, livePorts, tok)
+			addCandidate(p.PID, fallbackEndpoints(livePorts), tok)
 		}
-		// Antigravity 2.34+ on Windows clears ANTIGRAVITY_SERVER_CSRF_TOKEN from its PEB
-		// via SetEnvironmentVariableW after startup, but writes the live CSRF token and
-		// HTTPS port to ~/.gemini/<app>/daemon/*.json keyed by PID.
 		for _, rec := range daemonByPID[p.PID] {
-			ports := mergePreferredPort(rec.HTTPSPort, livePorts)
-			addCandidate(p.PID, ports, rec.CSRFToken)
+			addCandidate(p.PID, mergeDaemonEndpoints(rec, livePorts), rec.CSRFToken)
 		}
 	}
 
-	// Also consider live daemon discovery records whose PID is currently listening,
-	// even if FindAntigravityServers() didn't match the executable path/cmdline.
 	for _, rec := range daemonRecs {
 		livePorts := win32.ListeningPortsForPID(rec.PID)
 		if len(livePorts) == 0 {
 			continue
 		}
-		ports := mergePreferredPort(rec.HTTPSPort, livePorts)
-		addCandidate(rec.PID, ports, rec.CSRFToken)
+		addCandidate(rec.PID, mergeDaemonEndpoints(rec, livePorts), rec.CSRFToken)
 	}
 
 	if len(candidates) == 0 {
@@ -138,8 +136,8 @@ func fetchAntigravityLanguageServer(ctx context.Context) model.ProviderUsage {
 	answeredEmpty := false
 
 	for _, cand := range candidates {
-		for _, port := range cand.ports {
-			url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", port)
+		for _, ep := range cand.endpoints {
+			url := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", ep.scheme, ep.port)
 			req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader([]byte("{}")))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("x-codeium-csrf-token", cand.token)
@@ -168,7 +166,7 @@ func fetchAntigravityLanguageServer(ctx context.Context) model.ProviderUsage {
 				answeredEmpty = true
 				continue
 			}
-			plan := fetchAntigravityPlan(ctx, client, port, cand.token)
+			plan := fetchAntigravityPlan(ctx, client, ep.scheme, ep.port, cand.token)
 			now := time.Now()
 			return model.ProviderUsage{
 				Provider:   model.ProviderAntigravity,
@@ -188,6 +186,49 @@ func fetchAntigravityLanguageServer(ctx context.Context) model.ProviderUsage {
 		return model.UnavailableUsage(model.ProviderAntigravity, model.ReasonAntigravityNotAnswering)
 	}
 	return model.UnavailableUsage(model.ProviderAntigravity, model.ReasonAntigravityNotRunning)
+}
+
+func fallbackEndpoints(live []int) []agyEndpoint {
+	out := make([]agyEndpoint, 0, len(live)*2)
+	for _, p := range live {
+		if p > 0 {
+			out = append(out, agyEndpoint{scheme: "https", port: p})
+		}
+	}
+	for _, p := range live {
+		if p > 0 {
+			out = append(out, agyEndpoint{scheme: "http", port: p})
+		}
+	}
+	return out
+}
+
+func mergeDaemonEndpoints(rec agyDaemonRecord, live []int) []agyEndpoint {
+	liveSet := make(map[int]bool, len(live))
+	for _, p := range live {
+		if p > 0 {
+			liveSet[p] = true
+		}
+	}
+	seen := map[agyEndpoint]bool{}
+	var out []agyEndpoint
+	add := func(scheme string, port int) {
+		if port <= 0 || !liveSet[port] {
+			return
+		}
+		ep := agyEndpoint{scheme: scheme, port: port}
+		if seen[ep] {
+			return
+		}
+		seen[ep] = true
+		out = append(out, ep)
+	}
+	add("https", rec.HTTPSPort)
+	add("http", rec.HTTPPort)
+	for _, ep := range fallbackEndpoints(live) {
+		add(ep.scheme, ep.port)
+	}
+	return out
 }
 
 func mergePreferredPort(preferred int, live []int) []int {
@@ -377,8 +418,8 @@ func extractCSRFToken(cmdLine string, env map[string]string) string {
 	return env["ANTIGRAVITY_SERVER_CSRF_TOKEN"]
 }
 
-func fetchAntigravityPlan(ctx context.Context, client *http.Client, port int, token string) string {
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", port)
+func fetchAntigravityPlan(ctx context.Context, client *http.Client, scheme string, port int, token string) string {
+	url := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", scheme, port)
 	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader([]byte("{}")))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-codeium-csrf-token", token)
