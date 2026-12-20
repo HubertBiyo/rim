@@ -35,6 +35,11 @@ func main() {
 			_ = enc.Encode(rep)
 			return
 		}
+		if arg == "--summary" {
+			attachParentConsole()
+			printSummary(settings, cache)
+			return
+		}
 		if arg == "--uninstall" {
 			wantUninstall = true
 		}
@@ -46,6 +51,7 @@ func main() {
 			fmt.Println("Rim for Windows")
 			fmt.Println("  Rim.exe              Start floating edge panel and system tray monitor")
 			fmt.Println("  Rim.exe --json       Print cached usage readings as JSON without fetching")
+			fmt.Println("  Rim.exe --summary    Print a single-line quota summary from cache")
 			fmt.Println("  Rim.exe --uninstall  Uninstall Rim shortcuts, startup entry, and binary")
 			return
 		}
@@ -146,9 +152,9 @@ func runUninstall(silent bool) {
 	if !silent {
 		msg := i18n.T(
 			"Are you sure you want to uninstall Pulse?\n\nThis removes the program binary, Start Menu & Desktop shortcuts, and startup entry.",
-			"确定要卸载 Pulse 吗？\n\n这将移除主程序、桌面及开始菜单快捷方式和开机自启动项。",
+			"确定要卸载 Rim 吗？\n\n这将移除主程序、桌面及开始菜单快捷方式和开机自启动项。",
 		)
-		res := win32.MessageBox(0, i18n.T("Uninstall Pulse", "卸载 Pulse"), msg, win32.MB_YESNO|win32.MB_ICONQUESTION)
+		res := win32.MessageBox(0, i18n.T("Uninstall Rim", "卸载 Rim"), msg, win32.MB_YESNO|win32.MB_ICONQUESTION)
 		if res != win32.IDYES {
 			return
 		}
@@ -171,8 +177,29 @@ func runUninstall(silent bool) {
 		win32.MessageBox(
 			0,
 			i18n.T("Uninstall Complete", "卸载完成"),
-			i18n.T("Pulse has been uninstalled from your computer.", "Pulse 已从您的电脑卸载。"),
+			i18n.T("Rim has been uninstalled from your computer.", "Rim 已从您的电脑卸载。"),
 			win32.MB_OK|win32.MB_ICONINFORMATION,
 		)
 	}
+}
+
+func printSummary(settings *model.AppSettings, cache *store.Cache) {
+	rep := store.BuildJSONReport(settings, cache)
+	parts := make([]string, 0, len(rep.Accounts))
+	for _, acc := range rep.Accounts {
+		if acc.Headline == nil {
+			parts = append(parts, fmt.Sprintf("%s --", acc.Name))
+			continue
+		}
+		if settings.ShowsRemaining {
+			left := 100 - acc.Headline.UsedPercent
+			if left < 0 {
+				left = 0
+			}
+			parts = append(parts, fmt.Sprintf("%s %d%% left", acc.Name, left))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s %d%% used", acc.Name, acc.Headline.UsedPercent))
+		}
+	}
+	fmt.Println(strings.Join(parts, " | "))
 }

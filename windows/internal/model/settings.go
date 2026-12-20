@@ -48,6 +48,7 @@ func (s PanelSize) Scale() float64 {
 type SurfaceStyle string
 
 const (
+	SurfaceAuto        SurfaceStyle = "auto"
 	SurfaceObsidian    SurfaceStyle = "obsidian"
 	SurfaceLight       SurfaceStyle = "light"
 	SurfaceTranslucent SurfaceStyle = "translucent"
@@ -207,9 +208,25 @@ func AppDataDir() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, "AppData", "Roaming")
 	}
-	dir := filepath.Join(base, "Pulse")
+	dir := filepath.Join(base, "Rim")
 	_ = os.MkdirAll(dir, 0o700)
+	migrateLegacyPulseDir(filepath.Join(base, "Pulse"), dir)
 	return dir
+}
+
+func migrateLegacyPulseDir(oldDir, newDir string) {
+	if _, err := os.Stat(filepath.Join(newDir, "settings.json")); err == nil {
+		return
+	}
+	for _, name := range []string{"settings.json", "usage-cache.json"} {
+		dst := filepath.Join(newDir, name)
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		if raw, err := os.ReadFile(filepath.Join(oldDir, name)); err == nil {
+			_ = os.WriteFile(dst, raw, 0o600)
+		}
+	}
 }
 
 func SettingsPath() string {

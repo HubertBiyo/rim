@@ -25,6 +25,13 @@ type Palette struct {
 }
 
 func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
+	if surface == model.SurfaceAuto {
+		if win32.IsSystemLightTheme() {
+			surface = model.SurfaceLight
+		} else {
+			surface = model.SurfaceObsidian
+		}
+	}
 	if surface == model.SurfaceLight {
 		return Palette{
 			IsLight:       true,

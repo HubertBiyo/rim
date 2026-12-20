@@ -82,9 +82,10 @@ type FloatingPanel struct {
 	lastInsideAt time.Time
 	spinPhase    float64
 	spinUntil    map[model.ProviderID]time.Time
-	animRunning  bool
-	menuOpen     bool
-	cardRect     win32.RectF
+	animRunning     bool
+	hiddenForFS     bool
+	menuOpen        bool
+	cardRect        win32.RectF
 }
 
 var globalPanel *FloatingPanel
@@ -985,11 +986,29 @@ func (p *FloatingPanel) onAnimTick() {
 }
 
 func (p *FloatingPanel) onFollowDisplayTick() {
-	if p.hwnd == 0 || !win32.IsWindowVisible(p.hwnd) || p.dragging {
+	if p.hwnd == 0 || p.dragging {
 		return
 	}
 	snap := p.settings.Snapshot()
-	if !snap.FollowsActiveDisplay {
+	if !snap.IsPanelVisible || len(p.settings.OrderedEnabled()) == 0 {
+		p.hiddenForFS = false
+		return
+	}
+	fs := win32.IsForegroundFullscreen(p.hwnd)
+	if fs && !p.hiddenForFS && !p.menuOpen {
+		p.hiddenForFS = true
+		p.cardVisible = false
+		p.cardAlpha = 0
+		win32.ShowWindow(p.hwnd, win32.SW_HIDE)
+		return
+	}
+	if !fs && p.hiddenForFS {
+		p.hiddenForFS = false
+		win32.ShowWindow(p.hwnd, win32.SW_SHOWNOACTIVATE)
+		p.render()
+		return
+	}
+	if !win32.IsWindowVisible(p.hwnd) || !snap.FollowsActiveDisplay {
 		return
 	}
 	cx, cy := win32.GetCursorPos()

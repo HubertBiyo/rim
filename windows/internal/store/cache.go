@@ -131,7 +131,7 @@ func BuildJSONReport(settings *model.AppSettings, cache *Cache) JSONReport {
 			Provider:    string(id),
 			Name:        info.DisplayName,
 			Label:       info.DisplayName,
-			SettingsURL: "pulse://account/" + url.PathEscape(string(id)),
+			SettingsURL: "rim://account/" + url.PathEscape(string(id)),
 			Windows:     []JSONReportWindow{},
 		}
 		if ok {

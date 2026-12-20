@@ -10,7 +10,7 @@ import (
 )
 
 const runKeyPath = `Software\Microsoft\Windows\CurrentVersion\Run`
-const runValueName = "Pulse"
+const runValueName = "Rim"
 
 func IsLaunchAtStartupEnabled() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.QUERY_VALUE)
