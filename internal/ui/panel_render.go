@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/HubertBiyo/rim/internal/i18n"
@@ -76,16 +77,14 @@ func (p *FloatingPanel) render() {
 	if open > 0.45 {
 		contentAlpha := clampF((open-0.45)/0.55, 0, 1) * dim
 		now := time.Now()
+		horiz := dock.IsHorizontal()
 		iconSz := 10.5 * s
-		batW := 28 * s
-		batH := 12 * s
-		batR := 3.2 * s
-		batPad := 1.6 * s
+		batW := 30 * s
+		batH := 14 * s
+		batR := 3.8 * s
+		batPad := 1.4 * s
 		capW := 1.8 * s
-		capH := 4.8 * s
-		gap := 2.5 * s
-		txtH := 12.5 * s
-		groupH := iconSz + gap + batH + gap + txtH
+		capH := 5 * s
 		totalBatW := batW + 1.5*s + capW
 
 		for i, slot := range p.slots {
@@ -95,13 +94,27 @@ func (p *FloatingPanel) render() {
 			info, _ := model.FindProvider(slot.provider)
 
 			if i == p.hoveredIdx && p.cardVisible {
-				c.FillRoundRect(slot.x+2*s, slot.y+2*s, slot.w-4*s, slot.h-4*s, 8*s, win32.ARGB(uint8(24*contentAlpha), 255, 255, 255))
+				c.FillRoundRect(slot.x+2*s, slot.y+2*s, slot.w-4*s, slot.h-4*s, 7*s, win32.ARGB(uint8(24*contentAlpha), 255, 255, 255))
 			}
 
-			bx0 := slot.cx - totalBatW/2
-			groupTop := slot.cy - groupH/2
-			iconY := groupTop
-			by0 := iconY + iconSz + gap
+			var iconX, iconY, bx0, by0 float32
+			if horiz {
+				gap := 3.5 * s
+				rowW := iconSz + gap + totalBatW
+				left := slot.cx - rowW/2
+				iconX = left
+				iconY = slot.cy - iconSz/2
+				bx0 = left + iconSz + gap
+				by0 = slot.cy - batH/2
+			} else {
+				gap := 2.5 * s
+				groupH := iconSz + gap + batH
+				top := slot.cy - groupH/2
+				iconX = slot.cx - iconSz/2
+				iconY = top
+				bx0 = slot.cx - totalBatW/2
+				by0 = top + iconSz + gap
+			}
 
 			iconAlpha := uint8(255 * contentAlpha)
 			if !hasReading {
@@ -111,15 +124,15 @@ func (p *FloatingPanel) render() {
 			if pal.IsLight {
 				iconCol = win32.ARGB(iconAlpha, 20, 22, 26)
 			}
-			if !c.DrawSVGIcon(info.Icon, slot.cx-iconSz/2, iconY, iconSz, iconCol) {
-				c.DrawText(info.DisplayName[:1], slot.cx-iconSz/2, iconY, iconSz, iconSz, 8.5*s, true, win32.AlignCenter, win32.AlignCenter, iconCol, false)
+			if !c.DrawSVGIcon(info.Icon, iconX, iconY, iconSz, iconCol) {
+				c.DrawText(info.DisplayName[:1], iconX, iconY, iconSz, iconSz, 8.5*s, true, win32.AlignCenter, win32.AlignCenter, iconCol, false)
 			}
 
-			shellAlpha := uint8(96 * contentAlpha)
-			trackCol := win32.ARGB(uint8(38*contentAlpha), 255, 255, 255)
+			shellAlpha := uint8(108 * contentAlpha)
+			trackCol := win32.ARGB(uint8(42*contentAlpha), 255, 255, 255)
 			shellCol := win32.ARGB(shellAlpha, 255, 255, 255)
 			if pal.IsLight {
-				trackCol = win32.ARGB(uint8(32*contentAlpha), 0, 0, 0)
+				trackCol = win32.ARGB(uint8(34*contentAlpha), 0, 0, 0)
 				shellCol = win32.ARGB(shellAlpha, 20, 22, 26)
 			}
 			c.FillRoundRect(bx0, by0, batW, batH, batR, trackCol)
@@ -127,10 +140,12 @@ func (p *FloatingPanel) render() {
 			c.FillRoundRect(bx0+batW+1.5*s, by0+(batH-capH)/2, capW, capH, 0.9*s, shellCol)
 
 			isRef := snap.AnimatesActivity && p.isProviderSpinning(slot.provider, now)
+			drawFrac := 0.0
+			var fillCol uint32
 			if fracPtr != nil {
 				used := *fracPtr
-				baseCol := UsageColor(used, isSpent, snap.WarningThreshold, pal.IsLight, snap.RingColors[string(slot.provider)])
-				drawFrac := used
+				fillCol = UsageColor(used, isSpent, snap.WarningThreshold, pal.IsLight, snap.RingColors[string(slot.provider)])
+				drawFrac = used
 				if snap.ShowsRemaining && !isSpent {
 					drawFrac = 1 - used
 				}
@@ -145,29 +160,29 @@ func (p *FloatingPanel) render() {
 					if fw < 2.4*s {
 						fw = 2.4 * s
 					}
-					c.FillRoundRect(bx0+batPad, by0+batPad, fw, innerH, 1.8*s, win32.RGBAlpha(baseCol, uint8(255*fillAlpha)))
+					c.FillRoundRect(bx0+batPad, by0+batPad, fw, innerH, 2.2*s, win32.RGBAlpha(fillCol, uint8(255*fillAlpha)))
 				}
 			}
 
-			txt := figText
+			txt := strings.TrimSuffix(figText, "%")
 			if txt == "" {
 				txt = "—"
 			}
-			txtCol := win32.RGBAlpha(pal.TextPrimary, uint8(255*contentAlpha))
+			txtCol := win32.ARGB(uint8(255*contentAlpha), 255, 255, 255)
 			if !hasReading {
-				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(110*contentAlpha))
-			} else if isSpent {
-				txtCol = win32.RGBAlpha(UsageColor(1, true, snap.WarningThreshold, pal.IsLight, ""), uint8(255*contentAlpha))
+				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(120*contentAlpha))
+			} else if isLightFill(fillCol) && drawFrac >= 0.45 {
+				txtCol = win32.ARGB(uint8(255*contentAlpha), 20, 22, 26)
+			} else if pal.IsLight && drawFrac < 0.45 {
+				txtCol = win32.ARGB(uint8(255*contentAlpha), 20, 22, 26)
 			}
 			if u.State == model.StateStale && hasReading {
-				txtCol = win32.RGBAlpha(txtCol, uint8(180*contentAlpha))
+				txtCol = win32.RGBAlpha(txtCol, uint8(190*contentAlpha))
 			}
-			lblY := by0 + batH + gap
-			c.DrawText(txt, slot.cx-20*s, lblY, 40*s, txtH, 9.6*s, true, win32.AlignCenter, win32.AlignCenter, txtCol, true)
+			c.DrawText(txt, bx0, by0, batW, batH, 8.6*s, true, win32.AlignCenter, win32.AlignCenter, txtCol, true)
 		}
 	}
 
-	// Hover detail card with UsageBubbleShape pointer
 	if p.cardAlpha > 0.02 && p.hoveredIdx >= 0 && p.hoveredIdx < len(p.slots) && !p.dragging && open > 0.85 {
 		p.drawDetailCard(c, snap, pal, p.slots[p.hoveredIdx], time.Now(), i18n.IsChinese())
 	} else {
@@ -175,4 +190,11 @@ func (p *FloatingPanel) render() {
 	}
 
 	c.CommitToWindow(p.hwnd, p.winX, p.winY)
+}
+
+func isLightFill(argb uint32) bool {
+	r := float64((argb >> 16) & 0xFF)
+	g := float64((argb >> 8) & 0xFF)
+	b := float64(argb & 0xFF)
+	return (0.299*r + 0.587*g + 0.114*b) > 165
 }

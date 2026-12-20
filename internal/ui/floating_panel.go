@@ -239,21 +239,15 @@ func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.Pr
 
 	var rW, rH, itemLen float32
 	if horiz {
-		itemLen = 36 * s
-		hEndPad := maxF(endPad-4*s, 12*s)
-		if !docked {
-			itemGap = 16 * s * spacing
-		}
-		crossPad := 7 * s
-		if !docked {
-			crossPad = 9 * s
-		}
-		itemH := 40 * s
-		rW = hEndPad*2 + itemLen*float32(n) + itemGap*float32(n-1)
-		rH = itemH + crossPad*2
+		itemLen = 47 * s
+		hGap := 12 * s * spacing
+		hEndPad := 16 * s
+		rW = hEndPad*2 + itemLen*float32(n) + hGap*float32(n-1)
+		rH = 32 * s
 		endPad = hEndPad
+		itemGap = hGap
 	} else {
-		itemLen = 40 * s
+		itemLen = 28 * s
 		rW = width
 		rH = endPad*2 + itemLen*float32(n) + itemGap*float32(n-1)
 	}
@@ -352,6 +346,11 @@ func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.Pr
 			ix := p.railX + endPad + float32(i)*(itemLen+itemGap)
 			cx := ix + itemLen/2
 			cy := p.railY + rH/2
+			if dock == model.DockTop {
+				cy += 2 * s
+			} else if dock == model.DockBottom {
+				cy -= 2 * s
+			}
 			p.slots[i] = slotRect{provider: id, cx: cx, cy: cy, x: ix, y: p.railY, w: itemLen, h: rH}
 		} else {
 			iy := p.railY + endPad + float32(i)*(itemLen+itemGap)
