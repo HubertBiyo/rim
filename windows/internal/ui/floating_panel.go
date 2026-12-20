@@ -102,8 +102,8 @@ func NewFloatingPanel(settings *model.AppSettings, st *store.UsageStore, onOpenS
 		isExpanded:     true,
 		openness:       1.0,
 		targetOpen:     1.0,
-		idleDim:        0.82,
-		targetDim:      0.82,
+		idleDim:        1.0,
+		targetDim:      1.0,
 		lastInsideAt:   time.Now(),
 		spinUntil:      map[model.ProviderID]time.Time{},
 	}
@@ -474,42 +474,44 @@ func (p *FloatingPanel) render() {
 
 	if open > 0.45 {
 		contentAlpha := clampF((open-0.45)/0.55, 0, 1) * dim
-		ringDia := 26 * s
-		lineW := 2.8 * s
-		ringToText := 4 * s
-		if snap.ShowsWindowClock {
-			ringToText += 4 * s
-		}
 		now := time.Now()
+		batW := 26 * s
+		batH := 13 * s
+		capW := 2 * s
+		capH := 5.5 * s
+		batR := 3.5 * s
+		totalBatW := batW + 1.5*s + capW
 
 		for i, slot := range p.slots {
 			u := p.store.Usage(slot.provider)
 			pinned := snap.PinnedWindows[string(slot.provider)]
 			fracPtr, figText, isSpent, hasReading := u.RailFigure(pinned, snap.ShowsRemaining)
-			head := u.HeadlineWindow(pinned)
 			info, _ := model.FindProvider(slot.provider)
 
-			// Subtle halo on hovered ring
 			if i == p.hoveredIdx && p.cardVisible {
-				c.FillEllipse(slot.cx-ringDia/2-4*s, slot.cy-ringDia/2-4*s, ringDia+8*s, ringDia+8*s, win32.ARGB(uint8(32*contentAlpha), 255, 255, 255))
+				c.FillRoundRect(slot.x+3*s, slot.y, slot.w-6*s, slot.h, 8*s, win32.ARGB(uint8(26*contentAlpha), 255, 255, 255))
 			}
 
-			// Optional outer window clock arc
-			if snap.ShowsWindowClock && head != nil {
-				if el, ok := head.ElapsedFraction(now); ok {
-					clockDia := ringDia + 8*s
-					cx0 := slot.cx - clockDia/2
-					cy0 := slot.cy - clockDia/2
-					c.DrawEllipse(cx0, cy0, clockDia, clockDia, 1.4*s, win32.ARGB(uint8(42*contentAlpha), 160, 170, 190))
-					c.DrawArc(cx0, cy0, clockDia, clockDia, -90, float32(el*360), 1.5*s, win32.ARGB(uint8(165*contentAlpha), 210, 220, 235), true)
-				}
+			bx0 := slot.cx - totalBatW/2
+			by0 := slot.cy - batH/2 - 2*s
+
+			iconSz := 10.5 * s
+			iconAlpha := uint8(255 * contentAlpha)
+			if !hasReading {
+				iconAlpha = uint8(110 * contentAlpha)
+			}
+			iconCol := win32.ARGB(iconAlpha, 255, 255, 255)
+			if pal.IsLight {
+				iconCol = win32.ARGB(iconAlpha, 20, 22, 26)
+			}
+			iconY := by0 - iconSz - 2.5*s
+			if !c.DrawSVGIcon(info.Icon, slot.cx-iconSz/2, iconY, iconSz, iconCol) {
+				c.DrawText(info.DisplayName[:1], slot.cx-iconSz/2, iconY, iconSz, iconSz, 8.5*s, true, win32.AlignCenter, win32.AlignCenter, iconCol, false)
 			}
 
-			// Main ring track & colored arc (matching UsageRingView.swift)
-			rx := slot.cx - ringDia/2
-			ry := slot.cy - ringDia/2
 			trackCol := win32.RGBAlpha(pal.RingTrack, uint8(float32((pal.RingTrack>>24)&0xFF)*contentAlpha))
-			c.DrawEllipse(rx, ry, ringDia, ringDia, lineW, trackCol)
+			c.FillRoundRect(bx0, by0, batW, batH, batR, trackCol)
+			c.FillRoundRect(bx0+batW+1.5*s, by0+(batH-capH)/2, capW, capH, 1.0*s, trackCol)
 
 			isRef := snap.AnimatesActivity && p.isProviderSpinning(slot.provider, now)
 			if fracPtr != nil {
@@ -519,89 +521,34 @@ func (p *FloatingPanel) render() {
 				if snap.ShowsRemaining && !isSpent {
 					drawFrac = 1 - used
 				}
-				arcAlpha := contentAlpha
+				fillAlpha := contentAlpha
 				if isRef {
-					// Quietened in place while a fresh reading is fetched (opacity 0.3), never replaced.
-					arcAlpha *= 0.30
+					fillAlpha *= 0.45
 				}
 				if drawFrac > 0 {
-					sweep := float32(drawFrac * 360)
-					if sweep < 6 {
-						sweep = 6
+					fw := batW * clampF(float32(drawFrac), 0, 1)
+					if fw < 3.5*s {
+						fw = 3.5 * s
 					}
-					c.DrawArc(rx, ry, ringDia, ringDia, -90, sweep, lineW, win32.RGBAlpha(baseCol, uint8(float32((baseCol>>24)&0xFF)*arcAlpha)), true)
-				}
-				if isRef {
-					// Short travelling refreshMark over the ring (sweep 0.16 = 57.6°, period 0.85s).
-					startDeg := float32(-90 + p.spinPhase*360)
-					c.DrawArc(rx, ry, ringDia, ringDia, startDeg, 57.6, lineW, win32.RGBAlpha(baseCol, uint8(255*contentAlpha)), true)
-				}
-			} else if isRef {
-				startDeg := float32(-90 + p.spinPhase*360)
-				c.DrawArc(rx, ry, ringDia, ringDia, startDeg, 57.6, lineW, win32.RGBAlpha(pal.TextSecondary, uint8(210*contentAlpha)), true)
-			}
-
-			// Optional second inner ring
-			if snap.ShowsSecondRing {
-				if sec := u.SecondWindow(pinned); sec != nil {
-					secDia := ringDia - (lineW+1.5*s)*2
-					if secDia > 14*s {
-						sx0 := slot.cx - secDia/2
-						sy0 := slot.cy - secDia/2
-						c.DrawEllipse(sx0, sy0, secDia, secDia, lineW*0.75, trackCol)
-						secSpent := sec.IsExhausted || sec.UsedFraction >= 1
-						scol := UsageColor(sec.UsedFraction, secSpent, snap.WarningThreshold, pal.IsLight, snap.RingColors[string(slot.provider)])
-						sf := sec.UsedFraction
-						if snap.ShowsRemaining && !secSpent {
-							sf = 1 - sf
-						}
-						if sf > 0 {
-							sw := float32(sf * 360)
-							if sw < 6 {
-								sw = 6
-							}
-							c.DrawArc(sx0, sy0, secDia, secDia, -90, sw, lineW*0.75, win32.RGBAlpha(scol, uint8(255*contentAlpha)), true)
-						}
-					}
+					c.FillRoundRect(bx0, by0, fw, batH, batR, win32.RGBAlpha(baseCol, uint8(255*fillAlpha)))
 				}
 			}
 
-			// Crisp pure white/dark icon directly in center (NO gray disc, matching panel.png!)
-			discDia := ringDia - lineW*2 - 6*s
-			if snap.ShowsSecondRing {
-				discDia -= 4 * s
-			}
-			iconAlpha := uint8(255 * contentAlpha)
-			if !hasReading {
-				iconAlpha = uint8(110 * contentAlpha)
-			}
-			iconCol := win32.ARGB(iconAlpha, 255, 255, 255)
-			if pal.IsLight {
-				iconCol = win32.ARGB(iconAlpha, 22, 24, 28)
-			}
-			iconSz := discDia
-			if !c.DrawSVGIcon(info.Icon, slot.cx-iconSz/2, slot.cy-iconSz/2, iconSz, iconCol) {
-				c.DrawText(info.DisplayName[:1], slot.cx-discDia/2, slot.cy-discDia/2, discDia, discDia, 11*s, true, win32.AlignCenter, win32.AlignCenter, iconCol, false)
-			}
-
-			// Percentage / balance text
 			txt := figText
 			if txt == "" {
 				txt = "—"
 			}
-			txtCol := pal.TextPrimary
+			txtCol := win32.RGBAlpha(pal.TextPrimary, uint8(255*contentAlpha))
 			if !hasReading {
-				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(100*contentAlpha))
+				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(110*contentAlpha))
 			} else if isSpent {
 				txtCol = win32.RGBAlpha(UsageColor(1, true, snap.WarningThreshold, pal.IsLight, ""), uint8(255*contentAlpha))
-			} else {
-				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(float32((pal.TextPrimary>>24)&0xFF)*contentAlpha))
 			}
 			if u.State == model.StateStale && hasReading {
 				txtCol = win32.RGBAlpha(txtCol, uint8(180*contentAlpha))
 			}
-			lblY := slot.cy + ringDia/2 + ringToText
-			c.DrawText(txt, slot.cx-20*s, lblY, 40*s, 14*s, 10.5*s, true, win32.AlignCenter, win32.AlignNear, txtCol, true)
+			lblY := by0 + batH + 2.5*s
+			c.DrawText(txt, slot.cx-20*s, lblY, 40*s, 13*s, 9.8*s, true, win32.AlignCenter, win32.AlignNear, txtCol, true)
 		}
 	}
 
@@ -851,7 +798,7 @@ func (p *FloatingPanel) onHoverTick() {
 	}
 
 	needAnim := false
-	nextDim := float32(0.82)
+	nextDim := float32(1.0)
 	if inRail || inCard {
 		nextDim = 1.0
 	}

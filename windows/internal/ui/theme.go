@@ -35,16 +35,16 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 	if surface == model.SurfaceLight {
 		return Palette{
 			IsLight:       true,
-			PanelBg:       win32.ARGB(246, 245, 246, 249),
-			PanelBorder:   win32.ARGB(255, 210, 214, 222),
+			PanelBg:       win32.ARGB(242, 245, 246, 249),
+			PanelBorder:   win32.ARGB(0, 0, 0, 0),
 			CardBg:        win32.ARGB(250, 250, 251, 253),
-			CardBorder:   win32.ARGB(255, 206, 210, 220),
-			TextPrimary:   win32.ARGB(230, 20, 22, 26),
+			CardBorder:    win32.ARGB(28, 0, 0, 0),
+			TextPrimary:   win32.ARGB(255, 20, 22, 26),
 			TextSecondary: win32.ARGB(255, 84, 90, 102),
 			TextMuted:     win32.ARGB(255, 130, 136, 148),
-			RingTrack:     win32.ARGB(36, 0, 0, 0),
+			RingTrack:     win32.ARGB(56, 0, 0, 0),
 			RingCenter:    win32.ARGB(255, 236, 238, 243),
-			BarTrack:      win32.ARGB(36, 0, 0, 0),
+			BarTrack:      win32.ARGB(56, 0, 0, 0),
 			Divider:       win32.ARGB(255, 226, 230, 236),
 			HoverBg:       win32.ARGB(30, 0, 0, 0),
 		}
@@ -61,17 +61,17 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 	}
 	return Palette{
 		IsLight:       false,
-		PanelBg:       win32.ARGB(alpha, 24, 26, 31),
-		PanelBorder:   win32.ARGB(36, 255, 255, 255),
-		CardBg:        win32.ARGB(240, 24, 26, 31),
-		CardBorder:    win32.ARGB(46, 255, 255, 255),
-		TextPrimary:   win32.ARGB(245, 240, 243, 248),
-		TextSecondary: win32.ARGB(255, 166, 174, 188),
-		TextMuted:     win32.ARGB(255, 118, 126, 140),
-		RingTrack:     win32.ARGB(46, 255, 255, 255),
+		PanelBg:       win32.ARGB(alpha, 22, 23, 27),
+		PanelBorder:   win32.ARGB(0, 0, 0, 0),
+		CardBg:        win32.ARGB(244, 24, 26, 31),
+		CardBorder:    win32.ARGB(36, 255, 255, 255),
+		TextPrimary:   win32.ARGB(255, 255, 255, 255),
+		TextSecondary: win32.ARGB(255, 174, 180, 192),
+		TextMuted:     win32.ARGB(255, 120, 126, 138),
+		RingTrack:     win32.ARGB(64, 255, 255, 255),
 		RingCenter:    win32.ARGB(255, 28, 30, 36),
-		BarTrack:      win32.ARGB(46, 255, 255, 255),
-		Divider:       win32.ARGB(38, 255, 255, 255),
+		BarTrack:      win32.ARGB(64, 255, 255, 255),
+		Divider:       win32.ARGB(34, 255, 255, 255),
 		HoverBg:       win32.ARGB(28, 255, 255, 255),
 	}
 }
@@ -79,29 +79,25 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 func UsageColor(usedFraction float64, isExhausted bool, warningThresholdPct int, isLight bool, customHex string) uint32 {
 	if isExhausted || usedFraction >= 0.90 {
 		if isLight {
-			return win32.ARGB(255, 204, 58, 52)
+			return win32.ARGB(255, 255, 59, 48)
 		}
-		return win32.ARGB(255, 224, 90, 84)
+		return win32.ARGB(255, 255, 69, 58)
 	}
 	if customHex != "" {
 		if c, ok := ParseHexARGB(customHex); ok {
 			return c
 		}
 	}
-	warn := float64(warningThresholdPct) / 100.0
-	if warn < 0.55 || warn > 0.90 {
-		warn = 0.75
-	}
-	if usedFraction < warn {
+	if usedFraction >= 0.80 {
 		if isLight {
-			return win32.ARGB(255, 36, 148, 104)
+			return win32.ARGB(255, 224, 168, 0)
 		}
-		return win32.ARGB(255, 86, 194, 150)
+		return win32.ARGB(255, 255, 214, 10)
 	}
 	if isLight {
-		return win32.ARGB(255, 196, 134, 28)
+		return win32.ARGB(255, 20, 22, 26)
 	}
-	return win32.ARGB(255, 232, 178, 84)
+	return win32.ARGB(255, 255, 255, 255)
 }
 
 func ParseHexARGB(hex string) (uint32, bool) {
