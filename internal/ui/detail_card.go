@@ -140,9 +140,10 @@ func (p *FloatingPanel) drawDetailCard(c *win32.LayeredCanvas, snap model.AppSet
 			if fillFrac > 0 && lit == 0 {
 				lit = 1
 			}
+			trackCol := win32.RGBAlpha(pal.BarTrack, uint8(float32((pal.BarTrack>>24)&0xFF)*a))
 			for t := 0; t < cnt; t++ {
 				tx := bx + pad + float32(t)*(tickW+tickGap)
-				col := win32.RGBAlpha(pal.BarTrack, uint8(255*a))
+				col := trackCol
 				if t < lit {
 					col = fillCol
 				}
@@ -151,7 +152,8 @@ func (p *FloatingPanel) drawDetailCard(c *win32.LayeredCanvas, snap model.AppSet
 			curY += barH + 7*s
 		} else {
 			barH := 6 * s
-			c.FillRoundRect(bx+pad, curY, barW, barH, barH/2, win32.RGBAlpha(pal.BarTrack, uint8(255*a)))
+			trackCol := win32.RGBAlpha(pal.BarTrack, uint8(float32((pal.BarTrack>>24)&0xFF)*a))
+			c.FillRoundRect(bx+pad, curY, barW, barH, barH/2, trackCol)
 			fw := float32(fillFrac) * barW
 			if fillFrac > 0 && fw < barH {
 				fw = barH
