@@ -89,15 +89,15 @@ func dockBerthPoints(dock model.PanelDock, usesRoundEnds bool, openness float32,
 		cw, ch = h, w
 	}
 
-	baseCorner := 26 * s
-	baseFlareH := 24 * s
-	baseFlareW := 38 * s
+	baseCorner := 22 * s
+	baseFlareH := 18 * s
+	baseFlareW := 32 * s
 	if usesRoundEnds {
 		baseCorner = cw / 2
 		baseFlareH = baseCorner
 		baseFlareW = cw - baseCorner
 	}
-	collapsedW := 6 * s
+	collapsedW := 4 * s
 
 	f := minF(baseFlareH*openness, ch/2)
 	cR := collapsedW + (baseCorner-collapsedW)*openness

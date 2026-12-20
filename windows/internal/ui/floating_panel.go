@@ -72,9 +72,11 @@ type FloatingPanel struct {
 	hoveredIdx   int
 	cardVisible  bool
 	isExpanded   bool
-	openness     float32 // 0 = sliver, 1 = full berth
+	openness     float32
 	targetOpen   float32
-	cardAlpha    float32 // 0..1 reveal
+	idleDim      float32
+	targetDim    float32
+	cardAlpha    float32
 	ptrCoord     float32 // smoothed pointer coordinate along card
 	targetPtr    float32
 	lastInsideAt time.Time
@@ -99,6 +101,8 @@ func NewFloatingPanel(settings *model.AppSettings, st *store.UsageStore, onOpenS
 		isExpanded:     true,
 		openness:       1.0,
 		targetOpen:     1.0,
+		idleDim:        0.65,
+		targetDim:      0.65,
 		lastInsideAt:   time.Now(),
 		spinUntil:      map[model.ProviderID]time.Time{},
 	}
@@ -110,7 +114,7 @@ func (p *FloatingPanel) Create() error {
 	cb := syscall.NewCallback(floatingPanelWndProc)
 	_ = win32.RegisterClass(panelClassName, cb, 0)
 	exStyle := uint32(win32.WS_EX_LAYERED | win32.WS_EX_TOPMOST | win32.WS_EX_TOOLWINDOW | win32.WS_EX_NOACTIVATE)
-	p.hwnd = win32.CreateWindowEx(exStyle, panelClassName, "Pulse Panel", win32.WS_POPUP, 0, 0, 100, 100, 0, 0)
+	p.hwnd = win32.CreateWindowEx(exStyle, panelClassName, "Rim Panel", win32.WS_POPUP, 0, 0, 100, 100, 0, 0)
 	if p.hwnd == 0 {
 		return fmt.Errorf("CreateWindowEx failed for floating panel")
 	}
@@ -212,33 +216,32 @@ func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.Pr
 		room = mon.Full
 	}
 
-	// Exact DockLayout proportions from Sources/Pulse/Panel/UsageDockView.swift
-	width := 64 * s
-	cornerR := 26 * s
-	flareH := 24 * s
-	vertPad := 46 * s
+	width := 56 * s
+	cornerR := 22 * s
+	flareH := 18 * s
+	vertPad := 30 * s
 	if snap.UsesRoundEnds {
 		cornerR = width / 2
 		flareH = cornerR
-		vertPad = flareH + cornerR - 18*s + 8*s
+		vertPad = flareH + cornerR - 14*s + 6*s
 	}
 	endPad := vertPad
 	if !docked {
 		endPad = vertPad - flareH
 	}
 
-	ringDia := 36 * s
-	ringToText := 6 * s
+	ringDia := 32 * s
+	ringToText := 5 * s
 	if snap.ShowsWindowClock {
 		ringToText += 5 * s
 	}
-	pctH := 16 * s
-	pctW := 38 * s
+	pctH := 15 * s
+	pctW := 36 * s
 	spacing := float32(snap.Spacing)
 	if spacing <= 0 {
 		spacing = 1.0
 	}
-	itemGap := 30 * s * spacing
+	itemGap := 20 * s * spacing
 
 	var rW, rH, itemLen float32
 	if horiz {
@@ -377,8 +380,8 @@ func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.Pr
 
 func (p *FloatingPanel) sliverBounds(dock model.PanelDock) (x, y, w, h float32) {
 	s := p.scale
-	thick := 6 * s
-	length := 96 * s
+	thick := 4 * s
+	length := 64 * s
 	switch dock {
 	case model.DockLeft:
 		return p.railX, p.railY + (p.railH-length)/2, thick, length
@@ -417,17 +420,14 @@ func (p *FloatingPanel) render() {
 	c.Clear(0)
 
 	pal := GetPalette(snap.Surface, snap.GlassOpacity)
-	// Obsidian matches macOS pure black panel
-	if snap.Surface == model.SurfaceObsidian {
-		pal.PanelBg = win32.ARGB(255, 0, 0, 0)
-		pal.CardBg = win32.ARGB(255, 0, 0, 0)
-		pal.RingTrack = win32.ARGB(255, 38, 40, 46)
-	}
 	s := p.scale
 	dock := p.liveDock
 	open := p.openness
+	dim := p.idleDim
+	if dim < 0.35 || dim > 1.0 {
+		dim = 1.0
+	}
 
-	// Interpolate berth geometry between sliver and full rail
 	bx, by, bw, bh := p.railX, p.railY, p.railW, p.railH
 	if dock.IsDocked() && open < 0.999 {
 		sx, sy, sw, sh := p.sliverBounds(dock)
@@ -437,39 +437,45 @@ func (p *FloatingPanel) render() {
 		bh = sh + (p.railH-sh)*open
 	}
 
-	fillColor := pal.PanelBg
+	fillColor := win32.RGBAlpha(pal.PanelBg, uint8(float32((pal.PanelBg>>24)&0xFF)*dim))
+	borderColor := win32.RGBAlpha(pal.PanelBorder, uint8(float32((pal.PanelBorder>>24)&0xFF)*dim))
 	if dock.IsDocked() && open < 0.25 {
+		alert := false
 		for _, id := range enabled {
 			u := p.store.Usage(id)
 			if u.State != model.StateUnavailable {
 				if head := u.HeadlineWindow(snap.PinnedWindows[string(id)]); head != nil {
 					if head.IsExhausted || head.UsedFraction >= 1 {
-						fillColor = win32.ARGB(255, 196, 32, 48)
+						fillColor = win32.ARGB(235, 196, 48, 56)
+						alert = true
 						break
 					}
 					if head.UsedFraction >= float64(snap.WarningThreshold)/100.0 {
-						fillColor = win32.ARGB(255, 255, 72, 72)
+						fillColor = win32.ARGB(230, 235, 102, 102)
+						alert = true
 					}
 				}
 			}
+		}
+		if !alert {
+			fillColor = win32.RGBAlpha(pal.TextMuted, 115)
 		}
 	}
 
 	berthPath := BuildDockBerthPath(dock, snap.UsesRoundEnds, open, bx, by, bw, bh, s)
 	if berthPath != 0 {
 		c.FillPath(berthPath, fillColor)
-		if pal.IsLight || snap.Surface == model.SurfaceTranslucent {
-			c.DrawPath(berthPath, 1.0, pal.PanelBorder, false)
+		if open >= 0.25 {
+			c.DrawPath(berthPath, 1.0, borderColor, false)
 		}
 		win32.DeletePath(berthPath)
 	}
 
-	// Draw rings & labels when berth is open enough (matches Pulse's fade-in after berth opens)
 	if open > 0.45 {
-		contentAlpha := clampF((open-0.45)/0.55, 0, 1)
-		ringDia := 36 * s
-		lineW := 4.0 * s
-		ringToText := 6 * s
+		contentAlpha := clampF((open-0.45)/0.55, 0, 1) * dim
+		ringDia := 32 * s
+		lineW := 3.6 * s
+		ringToText := 5 * s
 		if snap.ShowsWindowClock {
 			ringToText += 5 * s
 		}
@@ -843,6 +849,14 @@ func (p *FloatingPanel) onHoverTick() {
 	}
 
 	needAnim := false
+	nextDim := float32(0.65)
+	if inRail || inCard {
+		nextDim = 1.0
+	}
+	if p.targetDim != nextDim {
+		p.targetDim = nextDim
+		needAnim = true
+	}
 	if hitIdx >= 0 {
 		if hitIdx != p.hoveredIdx {
 			p.hoveredIdx = hitIdx
@@ -902,12 +916,19 @@ func (p *FloatingPanel) onAnimTick() {
 	snap := p.settings.Snapshot()
 	changed := false
 
-	// Smooth berth openness (0 <-> 1)
 	if math.Abs(float64(p.targetOpen-p.openness)) > 0.008 {
 		p.openness += (p.targetOpen - p.openness) * 0.24
 		changed = true
 	} else if p.openness != p.targetOpen {
 		p.openness = p.targetOpen
+		changed = true
+	}
+
+	if math.Abs(float64(p.targetDim-p.idleDim)) > 0.008 {
+		p.idleDim += (p.targetDim - p.idleDim) * 0.18
+		changed = true
+	} else if p.idleDim != p.targetDim {
+		p.idleDim = p.targetDim
 		changed = true
 	}
 

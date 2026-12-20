@@ -42,7 +42,7 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 			HoverBg:       win32.ARGB(30, 0, 0, 0),
 		}
 	}
-	alpha := uint8(248)
+	alpha := uint8(216)
 	if surface == model.SurfaceTranslucent {
 		if glassOpacity < 25 {
 			glassOpacity = 25
@@ -54,18 +54,18 @@ func GetPalette(surface model.SurfaceStyle, glassOpacity int) Palette {
 	}
 	return Palette{
 		IsLight:       false,
-		PanelBg:       win32.ARGB(alpha, 14, 15, 19),
-		PanelBorder:   win32.ARGB(190, 56, 60, 72),
-		CardBg:        win32.ARGB(250, 18, 19, 24),
-		CardBorder:    win32.ARGB(210, 62, 66, 80),
-		TextPrimary:   win32.ARGB(255, 245, 247, 250),
-		TextSecondary: win32.ARGB(255, 168, 174, 188),
-		TextMuted:     win32.ARGB(255, 118, 124, 138),
-		RingTrack:     win32.ARGB(255, 42, 45, 56),
+		PanelBg:       win32.ARGB(alpha, 20, 22, 27),
+		PanelBorder:   win32.ARGB(48, 255, 255, 255),
+		CardBg:        win32.ARGB(236, 22, 24, 30),
+		CardBorder:    win32.ARGB(58, 255, 255, 255),
+		TextPrimary:   win32.ARGB(255, 240, 243, 248),
+		TextSecondary: win32.ARGB(255, 166, 174, 188),
+		TextMuted:     win32.ARGB(255, 118, 126, 140),
+		RingTrack:     win32.ARGB(255, 48, 52, 62),
 		RingCenter:    win32.ARGB(255, 24, 26, 33),
-		BarTrack:      win32.ARGB(255, 44, 48, 60),
-		Divider:       win32.ARGB(255, 46, 50, 62),
-		HoverBg:       win32.ARGB(36, 255, 255, 255),
+		BarTrack:      win32.ARGB(255, 46, 50, 62),
+		Divider:       win32.ARGB(44, 255, 255, 255),
+		HoverBg:       win32.ARGB(28, 255, 255, 255),
 	}
 }
 
@@ -87,20 +87,20 @@ func UsageColor(usedFraction float64, isExhausted bool, warningThresholdPct int,
 	}
 	if usedFraction < 0.50 {
 		if isLight {
-			return win32.ARGB(255, 0, 152, 92)
+			return win32.ARGB(255, 96, 114, 126)
 		}
-		return win32.ARGB(255, 16, 224, 138)
+		return win32.ARGB(255, 142, 168, 178)
 	}
 	if usedFraction < warn {
 		if isLight {
-			return win32.ARGB(255, 188, 122, 0)
+			return win32.ARGB(255, 184, 124, 34)
 		}
-		return win32.ARGB(255, 255, 184, 16)
+		return win32.ARGB(255, 232, 176, 86)
 	}
 	if isLight {
-		return win32.ARGB(255, 208, 36, 36)
+		return win32.ARGB(255, 198, 66, 66)
 	}
-	return win32.ARGB(255, 255, 72, 72)
+	return win32.ARGB(255, 235, 102, 102)
 }
 
 func ParseHexARGB(hex string) (uint32, bool) {
