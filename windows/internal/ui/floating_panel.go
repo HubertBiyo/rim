@@ -216,32 +216,32 @@ func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.Pr
 		room = mon.Full
 	}
 
-	width := 56 * s
-	cornerR := 22 * s
-	flareH := 18 * s
-	vertPad := 30 * s
+	width := 44 * s
+	cornerR := 18 * s
+	flareH := 14 * s
+	vertPad := 20 * s
 	if snap.UsesRoundEnds {
 		cornerR = width / 2
 		flareH = cornerR
-		vertPad = flareH + cornerR - 14*s + 6*s
+		vertPad = flareH + cornerR - 12*s + 4*s
 	}
 	endPad := vertPad
 	if !docked {
 		endPad = vertPad - flareH
 	}
 
-	ringDia := 32 * s
-	ringToText := 5 * s
+	ringDia := 26 * s
+	ringToText := 4 * s
 	if snap.ShowsWindowClock {
-		ringToText += 5 * s
+		ringToText += 4 * s
 	}
-	pctH := 15 * s
-	pctW := 36 * s
+	pctH := 13 * s
+	pctW := 32 * s
 	spacing := float32(snap.Spacing)
 	if spacing <= 0 {
 		spacing = 1.0
 	}
-	itemGap := 20 * s * spacing
+	itemGap := 14 * s * spacing
 
 	var rW, rH, itemLen float32
 	if horiz {
@@ -380,8 +380,8 @@ func (p *FloatingPanel) computeLayout(snap model.AppSettings, enabled []model.Pr
 
 func (p *FloatingPanel) sliverBounds(dock model.PanelDock) (x, y, w, h float32) {
 	s := p.scale
-	thick := 4 * s
-	length := 64 * s
+	thick := 3 * s
+	length := 52 * s
 	switch dock {
 	case model.DockLeft:
 		return p.railX, p.railY + (p.railH-length)/2, thick, length
@@ -473,11 +473,11 @@ func (p *FloatingPanel) render() {
 
 	if open > 0.45 {
 		contentAlpha := clampF((open-0.45)/0.55, 0, 1) * dim
-		ringDia := 32 * s
-		lineW := 3.6 * s
-		ringToText := 5 * s
+		ringDia := 26 * s
+		lineW := 2.8 * s
+		ringToText := 4 * s
 		if snap.ShowsWindowClock {
-			ringToText += 5 * s
+			ringToText += 4 * s
 		}
 		now := time.Now()
 
@@ -565,7 +565,7 @@ func (p *FloatingPanel) render() {
 			}
 
 			// Crisp pure white/dark icon directly in center (NO gray disc, matching panel.png!)
-			discDia := ringDia - lineW*2 - 8*s
+			discDia := ringDia - lineW*2 - 6*s
 			if snap.ShowsSecondRing {
 				discDia -= 4 * s
 			}
@@ -599,7 +599,7 @@ func (p *FloatingPanel) render() {
 				txtCol = win32.RGBAlpha(txtCol, uint8(180*contentAlpha))
 			}
 			lblY := slot.cy + ringDia/2 + ringToText
-			c.DrawText(txt, slot.cx-24*s, lblY, 48*s, 17*s, 12.5*s, true, win32.AlignCenter, win32.AlignNear, txtCol, true)
+			c.DrawText(txt, slot.cx-20*s, lblY, 40*s, 14*s, 10.5*s, true, win32.AlignCenter, win32.AlignNear, txtCol, true)
 		}
 	}
 
