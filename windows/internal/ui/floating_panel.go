@@ -507,7 +507,8 @@ func (p *FloatingPanel) render() {
 			// Main ring track & colored arc (matching UsageRingView.swift)
 			rx := slot.cx - ringDia/2
 			ry := slot.cy - ringDia/2
-			c.DrawEllipse(rx, ry, ringDia, ringDia, lineW, win32.RGBAlpha(pal.RingTrack, uint8(255*contentAlpha)))
+			trackCol := win32.RGBAlpha(pal.RingTrack, uint8(float32((pal.RingTrack>>24)&0xFF)*contentAlpha))
+			c.DrawEllipse(rx, ry, ringDia, ringDia, lineW, trackCol)
 
 			isRef := snap.AnimatesActivity && p.isProviderSpinning(slot.provider, now)
 			if fracPtr != nil {
@@ -527,7 +528,7 @@ func (p *FloatingPanel) render() {
 					if sweep < 6 {
 						sweep = 6
 					}
-					c.DrawArc(rx, ry, ringDia, ringDia, -90, sweep, lineW, win32.RGBAlpha(baseCol, uint8(255*arcAlpha)), true)
+					c.DrawArc(rx, ry, ringDia, ringDia, -90, sweep, lineW, win32.RGBAlpha(baseCol, uint8(float32((baseCol>>24)&0xFF)*arcAlpha)), true)
 				}
 				if isRef {
 					// Short travelling refreshMark over the ring (sweep 0.16 = 57.6°, period 0.85s).
@@ -546,7 +547,7 @@ func (p *FloatingPanel) render() {
 					if secDia > 14*s {
 						sx0 := slot.cx - secDia/2
 						sy0 := slot.cy - secDia/2
-						c.DrawEllipse(sx0, sy0, secDia, secDia, lineW*0.75, win32.RGBAlpha(pal.RingTrack, uint8(255*contentAlpha)))
+						c.DrawEllipse(sx0, sy0, secDia, secDia, lineW*0.75, trackCol)
 						secSpent := sec.IsExhausted || sec.UsedFraction >= 1
 						scol := UsageColor(sec.UsedFraction, secSpent, snap.WarningThreshold, pal.IsLight, snap.RingColors[string(slot.provider)])
 						sf := sec.UsedFraction
@@ -593,7 +594,7 @@ func (p *FloatingPanel) render() {
 			} else if isSpent {
 				txtCol = win32.RGBAlpha(UsageColor(1, true, snap.WarningThreshold, pal.IsLight, ""), uint8(255*contentAlpha))
 			} else {
-				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(255*contentAlpha))
+				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(float32((pal.TextPrimary>>24)&0xFF)*contentAlpha))
 			}
 			if u.State == model.StateStale && hasReading {
 				txtCol = win32.RGBAlpha(txtCol, uint8(180*contentAlpha))
