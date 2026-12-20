@@ -11,6 +11,7 @@ func TestDefaultEnabledProviders(t *testing.T) {
 }
 
 func TestUpdateAndSetEnabledNoDeadlock(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
 	s := DefaultSettings()
 	s.Update(func(cfg *AppSettings) {
 		cfg.SetEnabled(ProviderClaudeCode, true)
