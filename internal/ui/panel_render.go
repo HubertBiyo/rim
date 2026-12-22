@@ -82,7 +82,6 @@ func (p *FloatingPanel) render() {
 		batW := 30 * s
 		batH := 14 * s
 		batR := 3.8 * s
-		batPad := 1.4 * s
 		capW := 1.8 * s
 		capH := 5 * s
 		totalBatW := batW + 1.5*s + capW
@@ -128,19 +127,12 @@ func (p *FloatingPanel) render() {
 				c.DrawText(info.DisplayName[:1], iconX, iconY, iconSz, iconSz, 8.5*s, true, win32.AlignCenter, win32.AlignCenter, iconCol, false)
 			}
 
-			shellAlpha := uint8(108 * contentAlpha)
-			trackCol := win32.ARGB(uint8(42*contentAlpha), 255, 255, 255)
-			shellCol := win32.ARGB(shellAlpha, 255, 255, 255)
-			if pal.IsLight {
-				trackCol = win32.ARGB(uint8(34*contentAlpha), 0, 0, 0)
-				shellCol = win32.ARGB(shellAlpha, 20, 22, 26)
-			}
-			c.FillRoundRect(bx0, by0, batW, batH, batR, trackCol)
-			c.DrawRoundRect(bx0, by0, batW, batH, batR, 0.9*s, shellCol)
-			c.FillRoundRect(bx0+batW+1.5*s, by0+(batH-capH)/2, capW, capH, 0.9*s, shellCol)
-
 			isRef := snap.AnimatesActivity && p.isProviderSpinning(slot.provider, now)
 			drawFrac := 0.0
+			fillRatio := float32(1.0)
+			if isRef {
+				fillRatio = 0.45
+			}
 			var fillCol uint32
 			if fracPtr != nil {
 				used := *fracPtr
@@ -149,37 +141,30 @@ func (p *FloatingPanel) render() {
 				if snap.ShowsRemaining && !isSpent {
 					drawFrac = 1 - used
 				}
-				fillAlpha := contentAlpha
-				if isRef {
-					fillAlpha *= 0.45
-				}
-				if drawFrac > 0 {
-					innerMaxW := batW - batPad*2
-					innerH := batH - batPad*2
-					fw := innerMaxW * clampF(float32(drawFrac), 0, 1)
-					if fw < 2.4*s {
-						fw = 2.4 * s
-					}
-					c.FillRoundRect(bx0+batPad, by0+batPad, fw, innerH, 2.2*s, win32.RGBAlpha(fillCol, uint8(255*fillAlpha)))
-				}
 			}
+
+			trackCol, capCol, txtCol := batteryPillColors(pal.IsLight, hasReading, u.State == model.StateStale, fillCol, contentAlpha, pal.TextPrimary)
+			bodyPath := win32.NewRoundRectPath(bx0, by0, batW, batH, batR)
+			if bodyPath != 0 {
+				c.FillPath(bodyPath, trackCol)
+				if fracPtr != nil && drawFrac > 0 {
+					fw := batW * clampF(float32(drawFrac), 0, 1)
+					if fw < 2.2*s {
+						fw = 2.2 * s
+					}
+					c.SetClipPath(bodyPath)
+					c.FillRect(bx0, by0, fw, batH, win32.RGBAlpha(fillCol, uint8(255*contentAlpha*fillRatio)))
+					c.ResetClip()
+				}
+				win32.DeletePath(bodyPath)
+			}
+			c.FillRoundRect(bx0+batW+1.5*s, by0+(batH-capH)/2, capW, capH, 0.9*s, capCol)
 
 			txt := strings.TrimSuffix(figText, "%")
 			if txt == "" {
 				txt = "—"
 			}
-			txtCol := win32.ARGB(uint8(255*contentAlpha), 255, 255, 255)
-			if !hasReading {
-				txtCol = win32.RGBAlpha(pal.TextPrimary, uint8(120*contentAlpha))
-			} else if isLightFill(fillCol) && drawFrac >= 0.45 {
-				txtCol = win32.ARGB(uint8(255*contentAlpha), 20, 22, 26)
-			} else if pal.IsLight && drawFrac < 0.45 {
-				txtCol = win32.ARGB(uint8(255*contentAlpha), 20, 22, 26)
-			}
-			if u.State == model.StateStale && hasReading {
-				txtCol = win32.RGBAlpha(txtCol, uint8(190*contentAlpha))
-			}
-			c.DrawText(txt, bx0, by0, batW, batH, 8.6*s, true, win32.AlignCenter, win32.AlignCenter, txtCol, true)
+			c.DrawText(txt, bx0, by0, batW, batH, 9.0*s, true, win32.AlignCenter, win32.AlignCenter, txtCol, true)
 		}
 	}
 
@@ -190,6 +175,42 @@ func (p *FloatingPanel) render() {
 	}
 
 	c.CommitToWindow(p.hwnd, p.winX, p.winY)
+}
+
+func batteryPillColors(isLight, hasReading, isStale bool, fillCol uint32, contentAlpha float32, textPrimary uint32) (uint32, uint32, uint32) {
+	if !hasReading {
+		if isLight {
+			return win32.ARGB(uint8(38*contentAlpha), 0, 0, 0),
+				win32.ARGB(uint8(72*contentAlpha), 20, 22, 26),
+				win32.RGBAlpha(textPrimary, uint8(120*contentAlpha))
+		}
+		return win32.ARGB(uint8(42*contentAlpha), 255, 255, 255),
+			win32.ARGB(uint8(72*contentAlpha), 255, 255, 255),
+			win32.RGBAlpha(textPrimary, uint8(120*contentAlpha))
+	}
+
+	txtAlpha := uint8(255 * contentAlpha)
+	if isStale {
+		txtAlpha = uint8(190 * contentAlpha)
+	}
+	capCol := win32.ARGB(uint8(116*contentAlpha), 255, 255, 255)
+	if isLight {
+		capCol = win32.ARGB(uint8(116*contentAlpha), 20, 22, 26)
+	}
+
+	if isLightFill(fillCol) {
+		trackCol := win32.ARGB(uint8(124*contentAlpha), 255, 255, 255)
+		if isLight {
+			trackCol = win32.ARGB(uint8(52*contentAlpha), 0, 0, 0)
+		}
+		return trackCol, capCol, win32.ARGB(txtAlpha, 18, 19, 23)
+	}
+
+	trackCol := win32.ARGB(uint8(56*contentAlpha), 255, 255, 255)
+	if isLight {
+		trackCol = win32.ARGB(uint8(138*contentAlpha), 0, 0, 0)
+	}
+	return trackCol, capCol, win32.ARGB(txtAlpha, 255, 255, 255)
 }
 
 func isLightFill(argb uint32) bool {
